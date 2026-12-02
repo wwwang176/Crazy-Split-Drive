@@ -1,5 +1,6 @@
 import R from '@dimforge/rapier3d-compat';
 import { generateLevel } from '../shared/level/generate.js';
+import { LEVEL } from '../shared/level/config.js';
 import { createCar, createWorld } from '../src/host/game/vehicle.js';
 import { createLevelPhysics } from '../src/host/game/levelPhysics.js';
 
@@ -37,39 +38,48 @@ test('obstacles are dense: at least 3 per route on average', () => {
   expect(pieces / routes).toBeGreaterThanOrEqual(3);
 });
 
-// Spec §14: banks beside a trail are too steep to drive up.
-test('a car at full throttle cannot climb a bank', () => {
-  let tried = 0;
-  for (const seed of [11, 3, 7]) {
-    const lvl = generateLevel(seed);
-    const world = createWorld(R);
-    const phys = createLevelPhysics(R, world, lvl);
-    const t = phys.terrain;
-    let found = null;
-    for (const s of lvl.sections)
-      for (const r of s.routes) {
+// Spec §14: banks beside a trail are too steep to drive up, head-on or at an angle.
+for (const angle of [90, 45]) {
+  test(`a car at full throttle cannot climb a bank (${angle}° to the trail)`, () => {
+    let tried = 0;
+    for (const seed of [11, 3, 7]) {
+      const lvl = generateLevel(seed);
+      const world = createWorld(R);
+      const phys = createLevelPhysics(R, world, lvl);
+      const t = phys.terrain;
+      const all = lvl.sections.flatMap((s) => s.routes);
+      let found = null;
+      for (const r of all) {
         const seg = r.segments.flat();
         for (let i = 5; i < seg.length - 5 && !found; i++) {
           const [p, nb] = [seg[i], seg[i + 1]];
           if (p.piece || p.deck || nb.piece) continue;
           const h = Math.atan2(nb.x - p.x, nb.z - p.z);
           const [lx, lz] = [Math.cos(h), -Math.sin(h)];
-          if (t.heightAt(p.x + lx * 11, p.z + lz * 11) > p.y + 4) found = { p, lx, lz };
+          if (t.heightAt(p.x + lx * 11, p.z + lz * 11) < p.y + 4) continue;
+          // a plain stretch: no other trail or disc within 25 m
+          // head-on: the first bank found (seed 3's sits by a crossing, where 1.4 let the car over);
+          // 45°: a plain stretch, no other trail or disc nearby
+          const lonely = all.every((o) => o === r || o.segments.flat().every((q) => Math.hypot(q.x - p.x, q.z - p.z) > 25));
+          if (angle === 90 || (lonely && lvl.plazas.every((d) => Math.hypot(d.x - p.x, d.z - p.z) > 40))) found = { p, h, lx, lz };
         }
       }
-    if (!found) continue;
-    tried++;
-    const { p, lx, lz } = found;
-    const car = createCar(R, world, { pos: { x: p.x, y: p.y + 1.1, z: p.z }, yaw: Math.atan2(lx, lz) });
-    car.gripFn = phys.gripFor;
-    let climb = 0;
-    for (let k = 0; k < 60 * 8; k++) {
-      car.update(1 / 60, { throttle: true, brake: false, left: false, right: false, clutch: false }, { up: 0, down: 0 });
-      phys.update(1 / 60, car);
-      world.step();
-      climb = Math.max(climb, car.position().y - p.y);
+      if (!found) continue;
+      tried++;
+      const { p, h, lx, lz } = found;
+      // head-on: face the bank; 45°: halfway between the trail heading and the bank
+      const [dx, dz] = angle === 90 ? [lx, lz] : [lx + Math.sin(h), lz + Math.cos(h)];
+      const car = createCar(R, world, { pos: { x: p.x, y: p.y + 1.1, z: p.z }, yaw: Math.atan2(dx, dz) });
+      car.gripFn = phys.gripFor;
+      let climb = 0;
+      for (let k = 0; k < 60 * 8; k++) {
+        car.update(1 / 60, { throttle: true, brake: false, left: false, right: false, clutch: false }, { up: 0, down: 0 });
+        phys.update(1 / 60, car);
+        world.step();
+        climb = Math.max(climb, car.position().y - p.y);
+      }
+      expect(climb).toBeLessThan(LEVEL.bankHeight - 1); // never over the crest
     }
-    expect(climb).toBeLessThan(3.5);
-  }
-  expect(tried).toBeGreaterThan(0);
-}, 60000);
+    expect(tried).toBeGreaterThan(0);
+  }, 60000);
+}

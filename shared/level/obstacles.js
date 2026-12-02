@@ -302,9 +302,15 @@ export const OBSTACLES = {
   },
 
   spinner: {
-    // revolving door: three free-turning arms round a hub in the middle; push through either side
-    params: (rng, ext) => ({ arm: ext === 'min' ? 5 : ext === 'max' ? 6 : rng.range(5, 6), start: rng.range(0, Math.PI / 2) }),
-    build({ arm, start }) {
+    // revolving door turning on its own: three arms round a hub. On one side the arms move with
+    // the car (ride a compartment through, with timing); on the other side they come at you.
+    params: (rng, ext) => ({
+      arm: ext === 'min' ? 5 : ext === 'max' ? 5.5 : rng.range(5, 5.5),
+      period: ext === 'min' ? 8 : ext === 'max' ? 12 : rng.range(8, 12),
+      phase: rng.next(),
+      dir: rng.chance(0.5) ? 1 : -1,
+    }),
+    build({ arm, period, phase, dir }) {
       const w = 13;
       const L = 36;
       return {
@@ -316,7 +322,7 @@ export const OBSTACLES = {
             ...run(L - 6, L, (t) => ({ w: w + (W - w) * smooth(t) })),
           ],
         ],
-        objects: [{ kind: 'spinner', z: L / 2, x: 0, y: 0, arm, start }],
+        objects: [{ kind: 'spinner', z: L / 2, x: 0, y: 0, arm, period, phase, dir }],
         envelope: w / 2 + 0.5,
       };
     },

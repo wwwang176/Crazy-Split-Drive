@@ -35,8 +35,19 @@ test('after a crossing, a reset lands back on the route the car came in on', () 
   tr.update({ x: last.x + 30, y: last.y - 10, z: last.z + 30 }, 0.1);
   const pose = tr.pose();
   expect(pose.route).toBe(`${sec.index}:${a}`);
-  expect(pose.s).toBeGreaterThan(last.s - 20);
-  expect(pose.s).toBeLessThan(last.s);
+  expect(pose.s).toBeCloseTo(last.s, 5); // the last point it was on
+});
+
+test('pressing reset again lands in the same spot (it does not creep backwards)', () => {
+  const { lvl, sec, a, s } = findCrossing();
+  const tr = createTracker(lvl);
+  for (const q of sec.routes[a].segments.flat().filter((q) => q.s > s + 5 && q.s < s + 25)) tr.update(at(q), 0.1);
+  const first = tr.pose();
+  const again = tr.pose();
+  tr.update(first.pos, 0.1); // the car sits where it was put
+  const third = tr.pose();
+  expect(again.s).toBeCloseTo(first.s, 5);
+  expect(third.s).toBeCloseTo(first.s, 1);
 });
 
 test('a reset faces the way the car was driving along the trail', () => {
@@ -68,8 +79,8 @@ test('a reset never lands on an obstacle: it backs up to before the piece', () =
   for (const q of r.segments.flat().filter((q) => q.s > s0 - 30 && q.s < (s0 + s1) / 2)) tr.update(at(q), 0.1);
   const pose = tr.pose();
   expect(pose.route).toBe('0:0');
-  expect(pose.s).toBeLessThan(s0 - 7);
-  expect(pose.s).toBeGreaterThan(s0 - 30);
+  expect(pose.s).toBeLessThan(s0 - 2); // just before the piece, its nose clear of it
+  expect(pose.s).toBeGreaterThan(s0 - 5);
 });
 
 test('on a disc the reset goes to that disc', () => {

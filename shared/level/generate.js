@@ -237,6 +237,8 @@ function homeIn(t, B) {
  * ≥ PIECE_GAP apart, never within 16 m of a crossing). Returns a full route or null.
  */
 const PIECE_GAP = 12;
+/** Obstacles that can come as a tight run of two or three of the same kind. */
+const CLUSTERS = new Set(['boulders', 'pendulum', 'timedGate', 'spinner', 'jump', 'crates', 'sweeper']);
 function furnish(rng, tr, trails, wanted, opts, routeId, A, prevNear = []) {
   const others = [...trails.filter((o) => o !== tr).flatMap((o) => o.segments.flat()), ...prevNear];
   const own = tr.segments.flat();
@@ -259,26 +261,36 @@ function furnish(rng, tr, trails, wanted, opts, routeId, A, prevNear = []) {
   let need = wanted.length;
   for (const type of pool) {
     if (need === 0) break;
-    const piece = buildPiece(type, rng, opts.extreme);
+    // sometimes a run of the same obstacle, a few metres apart (three boulder lanes in a row, ...)
+    const n = !opts.types && CLUSTERS.has(type) && rng.chance(LEVEL.clusterChance) ? rng.int(2, 3) : 1;
+    const unit = [];
+    let length = 0;
+    for (let k = 0; k < n; k++) {
+      if (k) length += rng.range(...LEVEL.clusterGap);
+      const piece = buildPiece(type, rng, opts.extreme);
+      unit.push({ at: length, piece });
+      length += piece.length;
+    }
+    const envelope = Math.max(...unit.map((u) => u.piece.envelope));
     let done = false;
     for (const fr of rng.shuffle([...free])) {
-      const room = fr.to - fr.from - piece.length - 12;
+      const room = fr.to - fr.from - length - 12;
       if (room < 0) continue;
       const st = fr.st;
       for (let k = 0; k < 4 && !done; k++) {
         const offset = fr.from + 6 + rng.next() * room;
         const used = taken.get(st.move) ?? [];
-        if (used.some(([a, b]) => offset < b + PIECE_GAP && offset + piece.length > a - PIECE_GAP)) continue;
+        if (used.some(([a, b]) => offset < b + PIECE_GAP && offset + length > a - PIECE_GAP)) continue;
         const a = toWorld(st.x, st.z, st.h, 0, offset);
-        const b = toWorld(st.x, st.z, st.h, 0, offset + piece.length);
-        const clear = piece.envelope + W / 2 + 4;
-        const near = (p) => segDist(p.x, p.z, a, b) < clear;
+        const b = toWorld(st.x, st.z, st.h, 0, offset + length);
+        // clear of other trails, and of their obstacles' own envelopes (the previous section's)
+        const near = (p) => segDist(p.x, p.z, a, b) < envelope + Math.max(p.w / 2, p.env ?? 0) + 4;
         if (others.some(near)) continue;
         const s0 = st.s0 + offset;
-        if (own.some((p) => (p.s < s0 - 20 || p.s > s0 + piece.length + 20) && near(p))) continue;
+        if (own.some((p) => (p.s < s0 - 20 || p.s > s0 + length + 20) && near(p))) continue;
         if (!placements.has(st.move)) placements.set(st.move, []);
-        placements.get(st.move).push({ offset, piece });
-        taken.set(st.move, [...used, [offset, offset + piece.length]]);
+        for (const u of unit) placements.get(st.move).push({ offset: offset + u.at, piece: u.piece });
+        taken.set(st.move, [...used, [offset, offset + length]]);
         need--;
         done = true;
       }
@@ -851,7 +863,8 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
       let v = ridge;
       if (nearest) {
         // banks: rise beside the trail to a crest, then natural ground (no higher than a gentle climb)
-        const m = smoothstep((modeNoise(x / L.bankModeScale, z / L.bankModeScale, 2) - L.bankShare) * 6 + 0.5);
+        // sharp hand-over between ridge and bank regions: a blend of the two would be a gentle, climbable slope
+        const m = smoothstep((modeNoise(x / L.bankModeScale, z / L.bankModeScale, 2) - L.bankShare) * 25 + 0.5);
         if (m > 0) {
           const { y, d } = nearest;
           const d0 = nearest.sg.half + L.bankEdge;

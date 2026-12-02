@@ -84,25 +84,16 @@ export function createLevelPhysics(R, world, level, opts = {}) {
       fixedBox(def, def.hx, def.hy, def.hz, 0, def.y, 0);
       objects.push({ kind: 'wall', def, body: null, shape: { type: 'box', hx: def.hx, hy: def.hy, hz: def.hz } });
     } else if (def.kind === 'spinner') {
-      // free-turning door: only spins about its vertical axis, damped so it settles after a push
-      const w = toWorld(def.x, def.z, def.yaw ?? 0, 0, 0);
-      const body = world.createRigidBody(
-        R.RigidBodyDesc.dynamic()
-          .setTranslation(w.x, def.y + 1.0, w.z)
-          .setRotation(yawQ((def.yaw ?? 0) + def.start))
-          .lockTranslations()
-          .enabledRotations(false, true, false)
-          .setAngularDamping(1.2),
-      );
+      const body = kin(def, 0, 1.0, 0);
       const inner = 0.9;
       const half = (def.arm - inner) / 2;
       for (let k = 0; k < 3; k++) {
-        const a = (k * 2 * Math.PI) / 3; // three arms: a car fits between two of them
+        const a = (k * 2 * Math.PI) / 3;
         world.createCollider(
           R.ColliderDesc.cuboid(0.2, 0.6, half)
             .setTranslation(Math.sin(a) * (inner + half), 0, Math.cos(a) * (inner + half))
             .setRotation(yawQ(a))
-            .setDensity(60),
+            .setRestitution(0.2),
           body,
         );
       }
@@ -171,8 +162,7 @@ export function createLevelPhysics(R, world, level, opts = {}) {
   };
 }
 
-const RESET_BACK = 6; // m behind the last point the car was on
-const SPAN_CLEAR = 8; // m clear of an obstacle when a reset would land in or next to it
+const SPAN_CLEAR = 3; // m before an obstacle when a reset would land in it (nose stays off the piece)
 const SWITCH_SECS = 0.5; // grounded this long on another trail before it counts as the trail driven
 
 /**
@@ -262,15 +252,15 @@ export function createTracker(level) {
       if (st.route == null) return null;
       const r = routes[st.route];
       const dir = st.dir || 1;
-      let s = st.s - dir * RESET_BACK;
-      for (let guard = 0; guard < 8; guard++) {
-        const span = r.spans.find(([a, b]) => s > a - SPAN_CLEAR && s < b + SPAN_CLEAR);
+      // the last point the car was on; never moves the remembered position, so pressing reset again lands in the same spot
+      let s = st.s;
+      for (let guard = 0; guard < 12; guard++) {
+        const span = r.spans.find(([a, b]) => (dir > 0 ? s > a - SPAN_CLEAR && s < b : s > a && s < b + SPAN_CLEAR));
         if (!span) break;
         s = dir > 0 ? span[0] - SPAN_CLEAR : span[1] + SPAN_CLEAR;
       }
       s = Math.max(0, Math.min(r.length, s));
       const p = pointAt(r, s);
-      st = { ...st, s };
       return { pos: { x: p.x, y: p.y + 1.1, z: p.z }, yaw: dir > 0 ? p.h : p.h + Math.PI, route: r.id, s };
     },
     state: () => (st.route == null ? { disc: st.disc } : { route: routes[st.route].id, s: st.s, dir: st.dir }),
@@ -291,6 +281,11 @@ function splitBySurface(seg) {
   }
   runs.push({ surf: cur[0].surface, deck: cur[0].deck, pts: cur });
   return runs;
+}
+
+/** Revolving door angle at time t (arm k points at angle + k·120°, 0 = along the trail). */
+export function spinnerAngle(d, t) {
+  return d.dir * 2 * Math.PI * (t / d.period + d.phase);
 }
 
 /** Boulder lateral position at time t, or null while it waits off the trail. */
@@ -366,6 +361,8 @@ function stepObject(o, t, dt, car, speed) {
       if (o.top <= d.y) o.state = 'down';
     }
     o.body.setNextKinematicTranslation({ ...at(0, 0, 0), y: o.top - 0.5 });
+  } else if (o.kind === 'spinner') {
+    o.body.setNextKinematicRotation(yawQ(h + spinnerAngle(d, t)));
   } else if (o.kind === 'boulder') {
     const x = boulderX(d, t);
     o.x = x;

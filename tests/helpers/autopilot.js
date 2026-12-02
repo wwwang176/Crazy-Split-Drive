@@ -1,5 +1,5 @@
 import { createCar, createWorld } from '../../src/host/game/vehicle.js';
-import { boulderX, createLevelPhysics } from '../../src/host/game/levelPhysics.js';
+import { boulderX, createLevelPhysics, spinnerAngle } from '../../src/host/game/levelPhysics.js';
 import { toLocal, toWorld } from '../../shared/level/generate.js';
 
 const DT = 1 / 60;
@@ -81,7 +81,7 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
       const d = o.def;
       if (!onMine(o) || path[j].route !== here.route || path[j].s < d.s - 16 || path[j].s > d.s + 10) continue;
       const lp = toLocal(d.x, d.z, d.yaw, tgt.x, tgt.z);
-      tgt = toWorld(d.x, d.z, d.yaw, 3.8, lp.lz);
+      tgt = toWorld(d.x, d.z, d.yaw, -d.dir * 4.2, lp.lz); // the side where the arms move with the car
     }
     for (const m of slaloms) {
       if (m.route !== here.route || path[j].route !== here.route) continue;
@@ -167,6 +167,20 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
       if (clear && enter < 2.5) committed.add(o);
       else if (!clear) target = sNow > d.s - waitAt ? 0 : 4;
     };
+    for (const o of spinners) {
+      timed(o, 8, 11, (d, tt, lz) => {
+        const lane = -d.dir * 4.2;
+        for (let a = 0; a < 3; a++) {
+          const th = spinnerAngle(d, tt) + (a * 2 * Math.PI) / 3;
+          const [ux, uz] = [Math.sin(th), Math.cos(th)];
+          for (const [cx, cz] of [[lane - 1, lz - 2.1], [lane + 1, lz - 2.1], [lane - 1, lz + 2.1], [lane + 1, lz + 2.1], [lane - 1, lz], [lane + 1, lz]]) {
+            const along = cx * ux + cz * uz;
+            if (along > 0.9 && along < d.arm + 0.4 && Math.abs(cx * uz - cz * ux) < 0.7) return true;
+          }
+        }
+        return false;
+      });
+    }
     for (const o of boulders) {
       timed(o, o.def.radius + 2.6, 8, (d, tt) => {
         const x = boulderX(d, tt);
@@ -176,7 +190,6 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
     const piece = pieceAt(here.route, sNow + 6);
     if (piece === 'moguls' || pieceAt(here.route, sNow) === 'moguls') target = Math.min(target, 5);
     if (piece === 'crates' || pieceAt(here.route, sNow) === 'crates') target = Math.max(target, 10);
-    if (piece === 'spinner' || pieceAt(here.route, sNow) === 'spinner') target = Math.min(target, 5);
     if (piece === 'slalom' || pieceAt(here.route, sNow) === 'slalom') target = Math.min(target, 4.5);
     const v = car.speed();
     if (v < target - 0.5) c.throttle = true;

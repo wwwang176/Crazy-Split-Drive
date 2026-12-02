@@ -22,6 +22,8 @@ export const LEVEL = {
   homeRadius: 18,
   straightLen: [45, 150], // straights between turns (obstacles are dropped onto these)
   piecesPerRoute: [4, 6], // obstacles wanted on each route (about three times the first version)
+  clusterChance: 0.3, // an obstacle comes as a run of 2–3 of the same kind
+  clusterGap: [2, 4], // m between the pieces of a run
   approach: 60,
   hubRadius: 32, // around a disc routes may overlap freely
   crossClear: 1,
@@ -49,10 +51,10 @@ export const LEVEL = {
   bankShare: 0, // noise threshold: 0 ≈ half the map in bank mode
   bankModeScale: 200, // m, size of ridge / bank regions
   bankEdge: 2.0, // m past the trail half-width (dirt edge 1.2 m) before a bank starts
-  bankSlope: 1.4, // ≈54°: a car at full throttle cannot climb it (0.9 it can)
+  bankSlope: 2.0, // ≈63°: not climbable even at 45° to it (≈55° along the path); 0.9 head-on is climbable
   bankHeight: 5.5,
   bankCrest: 4,
-  bankCapSlope: 1.6, // steepest rise allowed next to any trail or disc apron
+  bankCapSlope: 2.2, // steepest rise allowed next to any trail or disc apron
   carveDepth: 12,
   // relief: hills and dips between obstacles (spec §14)
   reliefClear: 4, // m between a bump's rim and an obstacle / disc apron

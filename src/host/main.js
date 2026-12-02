@@ -236,6 +236,11 @@ function frame(t) {
     game.level.syncView();
     const p = game.car.position();
     gfx.follow(p, game.car.yaw(), dt);
+    if (DEBUG && window.__freecam) {
+      // debug: look at the level from anywhere ({pos, look} in world coordinates)
+      gfx.camera.position.set(...window.__freecam.pos);
+      gfx.camera.lookAt(...window.__freecam.look);
+    }
     const d = game.car.dt;
     audio.engine(d.rpm, d.throttle, view?.phase === 'playing');
     if (!$('tacho').classList.contains('hidden')) {
@@ -273,8 +278,7 @@ function checkProgress(now) {
     }
     game.checkpoint = idx;
     sock.send({ t: MSG.HOST_PROGRESS, elapsedMs: Math.round(game.elapsedMs), checkpoint: idx });
-    toast(`通過 CP${idx}！`, 'info');
-    audio.checkpoint();
+    // junctions on the way are not announced (spec §14): progress is only kept for reset and recovery
   }
   if (now - game.lastProgress > 1000) {
     game.lastProgress = now;
@@ -449,4 +453,26 @@ if (DEBUG) {
     if (KEYS[e.code]) kb.delete(KEYS[e.code]), pushKb();
   });
   window.__game = game;
+  // debug views for checking the scenery: __view('side' | 'top' | 'far' | 'chase', n)
+  window.__view = (kind, i = 0) => {
+    const L = game.level?.level;
+    if (!L || kind === 'chase') return (window.__freecam = null);
+    const routes = L.sections.flatMap((s) => s.routes);
+    if (kind === 'side') {
+      const r = routes[i % routes.length];
+      const pts = r.segments.flat().filter((q) => !q.piece);
+      const k = Math.floor(pts.length * 0.45);
+      const [p, n] = [pts[k], pts[k + 1]];
+      const h = Math.atan2(n.x - p.x, n.z - p.z);
+      window.__freecam = { pos: [p.x + Math.cos(h) * 14, p.y + 3, p.z - Math.sin(h) * 14], look: [p.x, p.y, p.z] };
+    } else if (kind === 'top') {
+      const r = routes.find((x) => x.crossings.length) ?? routes[0];
+      const s = r.crossings[i % Math.max(1, r.crossings.length)] ?? 100;
+      const p = r.segments.flat().find((q) => q.s >= s);
+      window.__freecam = { pos: [p.x + 18, p.y + 26, p.z - 18], look: [p.x, p.y, p.z] };
+    } else if (kind === 'far') {
+      const p = L.plazas[Math.min(i, L.plazas.length - 1)];
+      window.__freecam = { pos: [p.x - 90, p.y + 60, p.z - 90], look: [p.x, p.y, p.z] };
+    }
+  };
 }

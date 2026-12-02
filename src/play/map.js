@@ -126,9 +126,11 @@ export function createMapView(canvas, { onFollowChange = () => {} } = {}) {
         ctx.stroke();
       }
     }
-    const label = (p) => (p.kind === 'finish' ? '終點' : p.kind === 'start' ? '起點' : `CP${p.index}`);
-    const colorOf = (p) => (p.kind === 'finish' ? '#ffcc33' : p.kind === 'start' ? '#4da3ff' : '#4cd480');
+    // only start and finish are marked; the junctions on the way are just where trails meet
+    const label = (p) => (p.kind === 'finish' ? '終點' : '起點');
+    const colorOf = (p) => (p.kind === 'finish' ? '#ffcc33' : '#4da3ff');
     for (const p of map.plazas) {
+      if (p.kind === 'cp') continue;
       const [u, v] = toScreen(p.x, p.z);
       ctx.fillStyle = colorOf(p);
       ctx.strokeStyle = '#111';
@@ -159,8 +161,8 @@ export function createMapView(canvas, { onFollowChange = () => {} } = {}) {
         ctx.fillText(icon.glyph, u, v + unit);
       }
     }
-    // next disc: arrow on the edge when it is off screen
-    const next = map.plazas.find((p) => p.index === (car?.cp ?? 0) + 1);
+    // the finish: arrow on the edge when it is off screen
+    const next = map.plazas.at(-1);
     if (next) {
       const [u, v] = toScreen(next.x, next.z);
       const m = 18 * unit;

@@ -56,6 +56,9 @@ export const LEVEL = {
   bankCrest: 4,
   bankCapSlope: 2.2, // steepest rise allowed next to any trail or disc apron
   carveDepth: 12,
+  terrainSmoothPasses: 3, // blur passes over ground away from trails (no razor peaks / V valleys)
+  smoothFrom: 6, // m past a trail edge before smoothing starts
+  smoothRamp: 14, // m over which it fades in
   // relief: hills and dips between obstacles (spec §14)
   reliefClear: 4, // m between a bump's rim and an obstacle / disc apron
   reliefRadius: [26, 90], // m

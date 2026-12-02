@@ -4,23 +4,27 @@ export function createScene(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  // matte, low-saturation look: soft neutral tone mapping, pale sky, gentle light
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 1.0;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x8fd0ff);
-  scene.fog = new THREE.Fog(0x8fd0ff, 120, 520);
+  scene.background = new THREE.Color(0xdcdcde);
+  scene.fog = new THREE.Fog(0xdcdcde, 140, 560);
 
   const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.5, 1500);
   camera.position.set(0, 6, -12);
 
-  scene.add(new THREE.HemisphereLight(0xdff2ff, 0x557744, 1.6));
-  const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+  scene.add(new THREE.HemisphereLight(0xf4f2ee, 0x8c8a7c, 1.6));
+  const sun = new THREE.DirectionalLight(0xfff3e4, 2.3);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera;
   sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 1; sc.far = 220;
   sun.shadow.bias = -0.0005;
+  sun.shadow.radius = 3;
   scene.add(sun, sun.target);
 
   function resize() {

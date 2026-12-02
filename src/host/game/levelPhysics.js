@@ -1,4 +1,4 @@
-import { buildTerrain, roadIndex, toLocal, toWorld } from '../../../shared/level/generate.js';
+import { buildTerrain, roadIndex, terrainTriangles, toLocal, toWorld } from '../../../shared/level/generate.js';
 import { roadCollider, roadTop } from './roadGeometry.js';
 
 const GRAVEL_GRIP = 0.4;
@@ -36,19 +36,19 @@ export function createLevelPhysics(R, world, level, opts = {}) {
   // discs + aprons are flat terrain (no collider of their own: no curb at the edge)
 
 
-  // terrain: Rapier heightfield is column-major with rows along z and cols along x
+  // terrain: a triangle mesh with the same split as the drawn ground and heightAt (spec §14)
   const terrain = opts.terrain ?? buildTerrain(level);
   {
     const { rows, cols, cellSize, minX, minZ, heights } = terrain;
-    const hf = new Float32Array(rows * cols);
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) hf[c * rows + r] = heights[r * cols + c];
-    const sx = (cols - 1) * cellSize;
-    const sz = (rows - 1) * cellSize;
-    world.createCollider(
-      R.ColliderDesc.heightfield(rows - 1, cols - 1, hf, { x: sx, y: 1, z: sz })
-        .setTranslation(minX + sx / 2, 0, minZ + sz / 2)
-        .setFriction(0.7),
-    );
+    const v = new Float32Array(rows * cols * 3);
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        v[i * 3] = minX + c * cellSize;
+        v[i * 3 + 1] = heights[i];
+        v[i * 3 + 2] = minZ + r * cellSize;
+      }
+    world.createCollider(R.ColliderDesc.trimesh(v, terrainTriangles(terrain)).setFriction(0.7));
   }
 
   const objects = [];

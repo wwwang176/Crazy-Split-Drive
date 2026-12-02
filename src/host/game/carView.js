@@ -4,9 +4,9 @@ import { TUNING } from '../../../shared/tuning.js';
 
 export function createCarView(scene) {
   const group = new THREE.Group();
-  const paint = new THREE.MeshStandardMaterial({ color: 0xff3b6b, roughness: 0.45 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x222831, roughness: 0.8 });
-  const glass = new THREE.MeshStandardMaterial({ color: 0x9fd8ff, roughness: 0.1, metalness: 0.2 });
+  const paint = new THREE.MeshStandardMaterial({ color: 0xe2735f, roughness: 0.9, flatShading: true });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x4a4744, roughness: 1 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0xb8d4dc, roughness: 0.6 });
   const body = new THREE.Mesh(new THREE.BoxGeometry(CAR.halfW * 2, CAR.halfH * 2, CAR.halfL * 2), paint);
   const cabin = new THREE.Mesh(new THREE.BoxGeometry(CAR.halfW * 1.7, 0.6, CAR.halfL * 0.9), glass);
   cabin.position.set(0, CAR.halfH + 0.3, -0.25);

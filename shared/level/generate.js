@@ -827,13 +827,14 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
   const cols = Math.ceil((b.maxX - b.minX + 2 * margin) / cellSize) + 1;
   const rows = Math.ceil((b.maxZ - b.minZ + 2 * margin) / cellSize) + 1;
   const heights = new Float32Array(cols * rows);
+  const clearance = new Float32Array(cols * rows).fill(1e9); // m from the nearest trail edge / disc apron
   const L = LEVEL;
   const R = 42;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const x = minX + c * cellSize;
       const z = minZ + r * cellSize;
-      const nat = level.water - 6 + (noise(x / 90, z / 90, 4) + 0.35) * 55 + bumpHeight(level.bumps, x, z);
+      const nat = level.water - 6 + (noise(x / 110, z / 110, 3) + 0.35) * 55 + bumpHeight(level.bumps, x, z);
       let h = nat;
       let emb = -Infinity;
       let cut = Infinity;
@@ -841,6 +842,7 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
       let nearest = null;
       for (const q of idx.near(x, z, R)) {
         const { sg, d, y } = q;
+        clearance[r * cols + c] = Math.min(clearance[r * cols + c], d - sg.half);
         if (sg.carve) {
           cut = Math.min(cut, y - L.carveDepth + Math.max(0, d - (sg.w / 2 + 2)) * 1.4);
           continue;
@@ -854,6 +856,7 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
       let pad = -Infinity;
       for (const p of level.plazas) {
         const d = Math.max(0, Math.hypot(x - p.x, z - p.z) - p.r - L.apron);
+        clearance[r * cols + c] = Math.min(clearance[r * cols + c], d);
         if (d > R) continue;
         h = Math.min(h, p.y - L.terrainBelow + Math.max(0, d - 20) * 0.9);
         pad = Math.max(pad, p.y - 0.05 - d * L.plazaSlope);
@@ -880,6 +883,20 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
       heights[r * cols + c] = v;
     }
   }
+  // soften peaks, ridges and V-shaped valleys away from the trails (the ground next to a trail keeps
+  // its exact shape: banks, ridges, aprons and the rule that nothing rises onto a trail)
+  for (let pass = 0; pass < L.terrainSmoothPasses; pass++) {
+    const src = heights.slice();
+    for (let r = 1; r < rows - 1; r++) {
+      for (let c = 1; c < cols - 1; c++) {
+        const i = r * cols + c;
+        const w = smoothstep((clearance[i] - L.smoothFrom) / L.smoothRamp);
+        if (w <= 0) continue;
+        const avg = (src[i] * 4 + src[i - 1] + src[i + 1] + src[i - cols] + src[i + cols] + (src[i - cols - 1] + src[i - cols + 1] + src[i + cols - 1] + src[i + cols + 1]) * 0.5) / 10;
+        heights[i] = src[i] + (avg - src[i]) * w;
+      }
+    }
+  }
   return { minX, minZ, cols, rows, cellSize, heights, heightAt: (x, z) => sampleGrid(heights, cols, rows, minX, minZ, cellSize, x, z) };
 }
 
@@ -887,6 +904,13 @@ const smoothstep = (t) => {
   const u = Math.max(0, Math.min(1, t));
   return u * u * (3 - 2 * u);
 };
+
+/**
+ * Each grid square is split along the diagonal that follows the ground (the pair of corners closer in
+ * height), so steep banks running across the grid do not turn into saw teeth. The mesh, the collider
+ * and heightAt all use this same split.
+ */
+const diag00 = (h00, h10, h01, h11) => Math.abs(h00 - h11) <= Math.abs(h10 - h01);
 
 function sampleGrid(hs, cols, rows, minX, minZ, cs, x, z) {
   const fx = (x - minX) / cs;
@@ -899,7 +923,28 @@ function sampleGrid(hs, cols, rows, minX, minZ, cs, x, z) {
   const h10 = hs[r * cols + c + 1];
   const h01 = hs[(r + 1) * cols + c];
   const h11 = hs[(r + 1) * cols + c + 1];
-  return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
+  if (diag00(h00, h10, h01, h11)) {
+    return tx >= tz ? h00 + (h10 - h00) * tx + (h11 - h10) * tz : h00 + (h01 - h00) * tz + (h11 - h01) * tx;
+  }
+  return tx + tz <= 1 ? h00 + (h10 - h00) * tx + (h01 - h00) * tz : h11 + (h01 - h11) * (1 - tx) + (h10 - h11) * (1 - tz);
+}
+
+/** Triangle indices over the terrain grid (vertex i = r * cols + c), split as in sampleGrid. */
+export function terrainTriangles({ cols, rows, heights: hs }) {
+  const out = new Uint32Array((cols - 1) * (rows - 1) * 6);
+  let n = 0;
+  for (let r = 0; r < rows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      const a = r * cols + c; // 00
+      const b = a + 1; // 10
+      const d = a + cols; // 01
+      const e = d + 1; // 11
+      if (diag00(hs[a], hs[b], hs[d], hs[e])) out.set([a, d, e, a, e, b], n);
+      else out.set([a, d, b, b, d, e], n);
+      n += 6;
+    }
+  }
+  return out;
 }
 
 /** Compact map for the navigator phone (spec §7.5, §13). */

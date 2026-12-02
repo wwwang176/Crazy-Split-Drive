@@ -528,9 +528,13 @@
 - 紙箱：上下兩層各 2 × 3，摩擦力 1.2。車斗維持 0.45 m 高，所以全油門起步時，後排上層的箱子可能會滑出去（軟懸吊讓車尾下沉約 7°）；輕踩油門則不會
 - 引擎轉速上限改成在最後 300 rpm 平順收力，不再一開一關
 
-## 19. Four more obstacles (20 kinds)
+## 19. 新增四種機關：吊橋、轉盤、側風、雙軌窄板（共 20 種，2026-12-03）
 
-- **吊橋 ropeBridge** — a pit spanned by 14–22 m of hinged dynamic planks (revolute joints, edge to edge, ~0.4–0.8 m sag). The deck sways and dips under the truck; posts and ropes at both ends. The ground beyond the end of a trail that stops at a pit no longer bulges into the pit (it only caps), so the bridge hangs in one smooth curve.
-- **轉盤 turntable** — a 6.5 m wooden disc set into a widened trail, turning on its own (period 7–11 s, either direction). It carries the truck: position, heading and velocity are rotated with the disc each step. No lane walls — it is a spinning floor; cross quickly or be turned off the trail.
-- **側風 wind** — a fan on a mast beside the trail blows across it in gusts (`max(0, sin)^0.7`, period 2.5–4 s, strength 3–5 m/s²) onto every dynamic body in the zone: the truck and its boxes. White wind streaks blow across, faster and brighter in a gust. Straights only (its zone is a box).
-- **雙軌窄板 twinRails** — two 0.8 m planks 1.7 m apart over a pit, one per wheel track, on beams and posts.
+**[使用者決定]**
+- 新增吊橋、轉盤、側風（要有一台電風扇和風的線條）、雙軌窄板
+
+**[Claude 決定]**
+- 吊橋（吊）：坑上 14～22 m，木板一片片用鉸鏈相連、會晃動，中間下垂約 0.4～0.8 m，兩端有木樁和繩子。物理迭代數提高到 10，避免吊橋鬆垮。道路在坑邊結束的地方，地形不再往坑裡鼓起（只限制高度），所以橋面是一條平順的弧線
+- 轉盤（盤）：路面加寬，中間一個半徑 6.5 m 的木頭轉盤，自己轉（週期 7～11 秒，順或逆時針），上面一條黃色帶子看得出方向。車子在上面會被一起轉（位置、方向、速度都跟著轉盤旋轉）。Rapier 的射線輪胎不會跟著移動的地板走，所以由程式帶著轉。沒有加車道牆（牆會把車卡住）；開太慢就會被轉離路線
+- 側風（風）：路邊一支桿子上有一台大電風扇，一陣一陣橫著吹過路面（max(0, sin)^0.7，週期 2.5～4 秒，強度 3～5 m/s²），卡車和車上的箱子都會被吹。白色風線橫越路面，陣風時更快更亮；平常也有淡淡的風線。只放在直線上（吹風範圍是一個長方形）
+- 雙軌窄板（軌）：坑上兩條 0.8 m 寬、間距 1.7 m 的木板，剛好各給一邊的輪子，下面有橫樑和支柱

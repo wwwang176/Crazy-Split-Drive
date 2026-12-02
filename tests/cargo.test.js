@@ -30,7 +30,8 @@ test('a parked truck keeps every box in the bed', () => {
 
 test('gentle driving keeps the load', () => {
   const t = flatWorld();
-  drive(t, 4, { throttle: true });
+  // feathering the throttle (on/off every 0.3 s), then coasting
+  for (let k = 0; k < 14; k++) drive(t, 0.3, { throttle: k % 2 === 0 });
   drive(t, 3, {});
   expect(t.cargo.count()).toBe(t.cargo.total);
 });

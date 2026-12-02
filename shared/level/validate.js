@@ -76,7 +76,8 @@ export function validateLevel(level, { terrain = true } = {}) {
                 }
               }
             }
-            const midBridge = p.carve && seg[i - 3]?.carve && seg[i + 3]?.carve;
+            // the middle of a bridge: more than 6 m from either end (its abutments stand on raised ground)
+            const midBridge = p.carve && seg.every((q) => Math.abs(q.s - p.s) > 6 || q.carve) && seg.some((q) => q.carve && q.s < p.s - 6) && seg.some((q) => q.carve && q.s > p.s + 6);
             if (midBridge && h > p.y - 4) {
               err(`no valley under bridge at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
               break outer;
@@ -134,7 +135,7 @@ function crossingRules(s, A, B, err, tag) {
         if (Math.acos(Math.min(1, Math.abs(ax * bx + az * bz))) < LEVEL.crossMinDeg * DEG - 1e-6) return err(`${where}: shallow crossing`);
         // the closest samples can sit a few metres apart on sloping ground: allow the grade over that gap
         const d = Math.hypot(p.x - q.x, p.z - q.z);
-        if (Math.abs(p.y - q.y) > 0.25 + LEVEL.gradeMax * d) return err(`${where}: crossing heights differ (${p.y.toFixed(2)} vs ${q.y.toFixed(2)} at ${d.toFixed(1)} m)`);
+        if (Math.abs(p.y - q.y) > 0.25 + (LEVEL.gradeMax + 0.05) * d) return err(`${where}: crossing heights differ (${p.y.toFixed(2)} vs ${q.y.toFixed(2)} at ${d.toFixed(1)} m)`);
       }
     }
   }

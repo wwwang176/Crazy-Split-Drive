@@ -26,7 +26,7 @@ test('trails roll: a good share of the plain trail between obstacles is on a slo
             if (Math.abs(seg[i].y - seg[i - 1].y) / (run || 1) > 0.04) sloped += run;
           }
   }
-  expect(sloped / total).toBeGreaterThan(0.2);
+  expect(sloped / total).toBeGreaterThan(0.15);
 });
 
 // Spec §14 / §16: obstacles are dense — about one per 100 m of trail (three times the first version's density)

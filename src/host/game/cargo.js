@@ -5,14 +5,10 @@ import { BED } from './vehicle.js';
 const SIZE = 0.5;
 const H = SIZE / 2;
 const ROWS = [-0.62, -1.15, -1.68]; // z of the three bottom rows
-/** Slots in chassis coordinates: six on the floor, four on them, two on top (the upper layers stand
- *  above the walls: easy to lose). */
+/** Slots in chassis coordinates: two neat layers of 2 × 3, each box straight on top of the one below
+ *  (the way a load is really stacked); the top layer stands above the walls, so it goes first. */
 const L1 = BED.floorY + H + 0.01;
-export const CARGO_SLOTS = [
-  ...ROWS.flatMap((z) => [-0.3, 0.3].map((x) => ({ x, y: L1, z }))),
-  ...[-0.88, -1.42].flatMap((z) => [-0.3, 0.3].map((x) => ({ x, y: L1 + SIZE + 0.01, z }))),
-  ...[-0.3, 0.3].map((x) => ({ x, y: L1 + 2 * (SIZE + 0.01), z: -1.15 })), // each across two below (a pyramid)
-];
+export const CARGO_SLOTS = [0, 1].flatMap((layer) => ROWS.flatMap((z) => [-0.3, 0.3].map((x) => ({ x, y: L1 + layer * (SIZE + 0.01), z }))));
 
 const rotate = (q, v) => {
   // v' = q v q*
@@ -33,7 +29,7 @@ export function createCargo(R, world, car, count = CARGO_SLOTS.length) {
   const boxes = [];
   for (let i = 0; i < count; i++) {
     const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setLinearDamping(0.05).setAngularDamping(0.2));
-    world.createCollider(R.ColliderDesc.cuboid(H - 0.01, H - 0.01, H - 0.01).setDensity(80).setFriction(0.9).setRestitution(0.05), body);
+    world.createCollider(R.ColliderDesc.cuboid(H - 0.01, H - 0.01, H - 0.01).setDensity(80).setFriction(1.2).setRestitution(0.05), body);
     boxes.push({ body, i });
   }
   const toWorld = (local) => {

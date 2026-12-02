@@ -100,7 +100,8 @@ function tryLevel(seed, rngSeed, opts) {
         return furnish(rng, tr, trails, wanted, opts, `${si}:${ri}`, A, prevNear);
       });
       if (!routes.every(Boolean)) continue;
-      if (!opts.types && routes.reduce((n, r) => n + r.spans.length, 0) === 0) continue;
+      // every route gets obstacles (a bare route would just be the easy way round)
+      if (!opts.types && routes.some((r) => r.spans.length === 0)) continue;
       if (!checkSection(routes, A, B, prevGrid, plazas)) continue;
       // (3) heights
       for (const r of routes) heights(r, A.y, B.y, rng, [A, B]);
@@ -151,7 +152,8 @@ function turtle(x, z, h) {
   const first = [{ x, z, y: 0, w: W, s: 0 }];
   const t = { x, z, h, s: 0, segs: [first], cur: first, breaks: [], spans: [], icons: [], objects: [], moves: [], straights: [], arcs: [] };
   t.step = (nx, nz, extra = {}) => {
-    t.s += Math.hypot(nx - t.x, nz - t.z);
+    t.lastLen = Math.hypot(nx - t.x, nz - t.z);
+    t.s += t.lastLen;
     t.x = nx;
     t.z = nz;
     t.cur.push({ x: nx, z: nz, y: 0, w: W, s: t.s, ...extra });
@@ -274,7 +276,13 @@ function homeIn(t, B) {
       t.step(B.x, B.z);
       return true;
     }
-    t.homeStep(Math.max(-S / Rh, Math.min(S / Rh, want)), Math.min(S, Math.max(0.6, d)));
+    // turn no tighter than the homing radius for the length actually stepped (short last steps used
+    // to take a full step's turn and kink the trail below the minimum radius)
+    const st = Math.min(S, Math.max(0.6, d));
+    // the turn at a sample point spans half of each neighbouring step: after a short step (a sliver
+    // next to an obstacle) turn less, or the trail kinks below the minimum radius
+    const span = (st + Math.min(st, t.lastLen ?? st)) / 2;
+    t.homeStep(Math.max(-span / Rh, Math.min(span / Rh, want)), st);
   }
   return false;
 }
@@ -283,12 +291,13 @@ function homeIn(t, B) {
  * Re-lay a trail with obstacles dropped onto its straights (several per straight when they fit,
  * ≥ PIECE_GAP apart, never within 16 m of a crossing). Returns a full route or null.
  */
-const PIECE_GAP = 6;
+const PIECE_GAP = 4;
+const SURFACE_CODE = { gravel: 1, ice: 2 };
 const CROSS_CLEAR = 9; // m of plain trail either side of a crossing
 const PIECE_CLEAR = 4; // m between an obstacle's envelope and another trail
 /** Obstacles that can come as a tight run of two or three of the same kind. */
 /** Pieces that can bend round a curve (one stretch of road, nothing that needs a straight line). */
-const CURVES = new Set(['timedGate', 'pendulum', 'cannons', 'crates', 'moguls', 'steepSlope', 'spinner', 'sweeper', 'narrowBridge', 'gravel']);
+const CURVES = new Set(['timedGate', 'pendulum', 'cannons', 'crates', 'moguls', 'steepSlope', 'spinner', 'sweeper', 'narrowBridge', 'gravel']); // not ice: with almost no grip a truck cannot follow a curve
 /** Pieces whose sideways wiggle is dropped when they go on a curve. */
 const FLATTEN = new Set(['narrowBridge', 'gravel']);
 const CLUSTERS = new Set(OBSTACLE_TYPES.filter((t) => t !== 'elevator' && t !== 'steepSlope')); // too long to repeat
@@ -319,10 +328,18 @@ function furnish(rng, tr, trails, wanted, opts, routeId, A, prevNear = []) {
   const placements = new Map(); // move index → [{offset, piece}]
   const taken = new Map(); // move index → [[a, b]] offsets in use
   // asked-for types only (tests / fallback); otherwise anything that fits is a fine substitute
-  const pool = opts.types ? [...wanted] : [...wanted, ...rng.shuffle(OBSTACLE_TYPES), ...rng.shuffle(OBSTACLE_TYPES)];
+  // substitutes for wanted pieces that do not fit: other kinds first (short ones such as gates fit
+  // anywhere and would otherwise take over), repeats only on the second pass
+  const subs = rng.shuffle(OBSTACLE_TYPES);
+  const pool = opts.types ? [...wanted] : [...wanted, ...subs, ...rng.shuffle(OBSTACLE_TYPES)];
+  const placedTypes = new Set();
   let need = wanted.length;
-  for (const type of pool) {
+  for (let pi = 0; pi < pool.length; pi++) {
+    const type = pool[pi];
     if (need === 0) break;
+    const firstSubPass = pi >= wanted.length && pi < wanted.length + subs.length;
+    if (firstSubPass && placedTypes.has(type)) continue;
+    const before = need;
     // obstacles come in runs of the same kind, a few metres apart (three cannons in a row, ...);
     // a run that does not fit anywhere is tried one shorter
     const n = !opts.types && CLUSTERS.has(type) ? rng.pick(LEVEL.runSizes) : 1;
@@ -331,6 +348,7 @@ function furnish(rng, tr, trails, wanted, opts, routeId, A, prevNear = []) {
     // bridges and gravel lose their wiggle on a curve (the curve is the wiggle)
     const flat = FLATTEN.has(type) ? Array.from({ length: n }, () => buildPiece(type, rng, opts.extreme, { bend: 0 })) : null;
     for (let size = n; size >= 1 && !tryPlace(pieces.slice(0, size), gaps, flat?.slice(0, size)); size--);
+    if (need < before) placedTypes.add(type);
   }
   function tryPlace(straightPieces, gaps, curvePieces = null) {
     const layout = (list) => {
@@ -349,11 +367,11 @@ function furnish(rng, tr, trails, wanted, opts, routeId, A, prevNear = []) {
     for (const fr of rng.shuffle([...free])) {
       const st = fr.st;
       const { unit, length, envelope, bends } = st.arc ? onCurve : onStraight;
-      const room = fr.to - fr.from - length - 6;
+      const room = fr.to - fr.from - length - 4;
       if (room < 0) continue;
       if (st.arc && !bends) continue;
       for (let k = 0; k < 4; k++) {
-        const offset = fr.from + 3 + rng.next() * room;
+        const offset = fr.from + 2 + rng.next() * room;
         const used = taken.get(st.move) ?? [];
         if (used.some(([a, b]) => offset < b + PIECE_GAP && offset + length > a - PIECE_GAP)) continue;
         // clear of other trails, and of their obstacles' own envelopes (the previous section's)
@@ -864,7 +882,7 @@ function segmentIndex(level, cell = 12) {
         for (let i = 1; i < seg.length; i++) {
           const [a, b] = [seg[i - 1], seg[i]];
           // mounds (moguls) sit on ground at their base height, not on top of each bump
-          add({ ax: a.x, az: a.z, bx: b.x, bz: b.z, ay: a.y - (a.bump ?? 0), by: b.y - (b.bump ?? 0), gx: ((a.gx ?? 0) + (b.gx ?? 0)) / 2, gz: ((a.gz ?? 0) + (b.gz ?? 0)) / 2, w: (a.w + b.w) / 2, half: Math.max((a.w + b.w) / 4, a.env ?? 0, b.env ?? 0), carve: !!(a.carve && b.carve), deck: !!(a.deck || b.deck), gravel: a.surface === 'gravel' && b.surface === 'gravel' });
+          add({ ax: a.x, az: a.z, bx: b.x, bz: b.z, ay: a.y - (a.bump ?? 0), by: b.y - (b.bump ?? 0), gx: ((a.gx ?? 0) + (b.gx ?? 0)) / 2, gz: ((a.gz ?? 0) + (b.gz ?? 0)) / 2, w: (a.w + b.w) / 2, half: Math.max((a.w + b.w) / 4, a.env ?? 0, b.env ?? 0), carve: !!(a.carve && b.carve), deck: !!(a.deck || b.deck), surface: a.surface === b.surface ? SURFACE_CODE[a.surface] ?? 0 : 0 });
         }
         // breaks (jump gaps, platforms) are carved valleys between two segments
         if (si < r.segments.length - 1) {
@@ -920,10 +938,10 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
   const heights = new Float32Array(cols * rows);
   const clearance = new Float32Array(cols * rows).fill(1e9); // m from the nearest trail edge / disc apron
   // painting the trails into the ground (spec §17): m outside the nearest plain trail's edge (negative =
-  // on it), that trail's surface height here, and whether it is gravel
+  // on it), that trail's surface height here, and its surface (0 dirt, 1 gravel, 2 ice)
   const trailEdge = new Float32Array(cols * rows).fill(1e9);
   const roadY = new Float32Array(cols * rows).fill(NaN);
-  const gravel = new Uint8Array(cols * rows);
+  const surface = new Uint8Array(cols * rows);
   const L = LEVEL;
   const R = 42;
   for (let r = 0; r < rows; r++) {
@@ -943,7 +961,7 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
         if (!sg.carve && !sg.deck && !sg.gap && d - sg.w / 2 < trailEdge[i]) {
           trailEdge[i] = d - sg.w / 2;
           roadY[i] = y;
-          gravel[i] = sg.gravel ? 1 : 0;
+          surface[i] = sg.surface;
         }
         if (sg.carve) {
           cut = Math.min(cut, y - L.carveDepth + Math.max(0, d - (sg.w / 2 + 2)) * 1.4);
@@ -963,7 +981,7 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
         if (dd < trailEdge[r * cols + c]) {
           trailEdge[r * cols + c] = dd;
           roadY[r * cols + c] = p.y;
-          gravel[r * cols + c] = 0;
+          surface[r * cols + c] = 0;
         }
         if (d > R) continue;
         h = Math.min(h, p.y - L.terrainBelow + Math.max(0, d - 20) * 0.9);
@@ -1005,7 +1023,7 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
       }
     }
   }
-  return { minX, minZ, cols, rows, cellSize, heights, trailEdge, roadY, gravel, heightAt: (x, z) => sampleGrid(heights, cols, rows, minX, minZ, cellSize, x, z) };
+  return { minX, minZ, cols, rows, cellSize, heights, trailEdge, roadY, surface, heightAt: (x, z) => sampleGrid(heights, cols, rows, minX, minZ, cellSize, x, z) };
 }
 
 const smoothstep = (t) => {

@@ -14,5 +14,6 @@ export const OBSTACLE_ICONS = {
   spinner: { glyph: '轉', color: '#e0a020', name: '旋轉門' },
   slalom: { glyph: '繞', color: '#e05050', name: '繞樁' },
   cannons: { glyph: '砲', color: '#3d3d3d', name: '砲台' },
+  ice: { glyph: '冰', color: '#6fb3cf', name: '冰面' },
   crates: { glyph: '箱', color: '#c8873a', name: '箱子牆' },
 };

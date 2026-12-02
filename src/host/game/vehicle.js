@@ -95,6 +95,19 @@ export function createCar(R, world, { pos = { x: 0, y: 1, z: 0 }, yaw = 0 } = {}
         if (car.gripFn) vehicle.setWheelFrictionSlip(i, T.frictionSlip * car.gripFn(vehicle.wheelGroundObject(i)));
       }
       vehicle.updateVehicle(dt);
+      // Rapier's ray-cast wheels stand on moving bodies but never push on them: give each one the
+      // wheel's load back (equal and opposite), so a seesaw tips under the truck and crates get squashed
+      for (let i = 0; i < 4; i++) {
+        if (!vehicle.wheelIsInContact(i)) continue;
+        const ground = vehicle.wheelGroundObject(i);
+        const other = ground?.parent();
+        if (!other || !other.isDynamic()) continue;
+        const f = vehicle.wheelSuspensionForce(i) ?? 0;
+        const n = vehicle.wheelContactNormal(i);
+        const at = vehicle.wheelContactPoint(i);
+        if (!(f > 0) || !n || !at) continue;
+        other.applyImpulseAtPoint({ x: -n.x * f * dt, y: -n.y * f * dt, z: -n.z * f * dt }, at, true);
+      }
       car.lastOut = out;
       return out.events;
     },

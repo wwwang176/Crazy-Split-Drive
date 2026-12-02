@@ -5,6 +5,7 @@ export const TUNING = {
   ratios: { R: 40, 1: 40, 2: 26, 3: 18, 4: 12.5 }, // overall ratio (gear × final drive)
   idleRpm: 900,
   redlineRpm: 7000,
+  limiterFade: 300, // rpm below redline over which the drive fades out (no on/off shudder)
   greenLoRpm: 5000,
   greenHiRpm: 6500,
   lugRpm: 1500, // below this in gears 2–4 the engine bogs down

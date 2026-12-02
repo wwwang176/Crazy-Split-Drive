@@ -194,6 +194,7 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
     }
     const piece = pieceAt(here.route, sNow + 6);
     if (piece === 'moguls' || pieceAt(here.route, sNow) === 'moguls') target = Math.min(target, 5);
+    if (piece === 'ice' || pieceAt(here.route, sNow) === 'ice') target = Math.min(target, 4);
     if (piece === 'crates' || pieceAt(here.route, sNow) === 'crates') target = Math.max(target, 10);
     if (piece === 'slalom' || pieceAt(here.route, sNow) === 'slalom') target = Math.min(target, 4.5);
     if (arriving) target = Math.min(target, 3.5);

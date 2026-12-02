@@ -54,7 +54,11 @@ export function stepDrivetrain(st, inp, dt, T = TUNING) {
       st.rpm = T.redlineRpm;
       st.limiter = st.throttle > 0;
     } else {
-      let torque = torqueAt(st.rpm, T.torqueCurve);
+      // the limiter fades the drive out over the last few hundred rpm: switching it fully off at
+      // redline and fully on just below made the truck shudder (and shook the load off)
+      const fade = Math.min(1, (T.redlineRpm - st.rpm) / T.limiterFade);
+      if (fade < 1 && st.throttle > 0) st.limiter = true;
+      let torque = torqueAt(st.rpm, T.torqueCurve) * fade;
       const lowGear = st.gear === 1 || st.gear === 'R';
       if (!lowGear && coupled < T.lugRpm) torque *= T.lugFactor;
       driveForce = T.driveForce * torque * st.throttle * (ratio / T.ratios[1]) * (st.gear === 'R' ? -1 : 1);

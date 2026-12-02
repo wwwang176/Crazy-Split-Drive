@@ -69,6 +69,42 @@ const gravelTex = () =>
       g.fillRect(Math.random() * s, Math.random() * s, 3, 3);
     }
   });
+const iceTex = () =>
+  canvasTex(
+    'ice',
+    (g, s) => {
+      const img = g.createImageData(s, s);
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+          const u = x / (s - 1);
+          const edge = Math.min(1, Math.min(u, 1 - u) / 0.08);
+          const streak = 0.5 + 0.5 * Math.sin((x * 0.9 + y * 0.35) * 0.18); // frosty streaks
+          const i = (y * s + x) * 4;
+          img.data[i] = 205 + 30 * streak;
+          img.data[i + 1] = 228 + 20 * streak;
+          img.data[i + 2] = 240 + 12 * streak;
+          img.data[i + 3] = 225 * edge;
+        }
+      }
+      g.putImageData(img, 0, 0);
+      // a few cracks
+      g.strokeStyle = 'rgba(120,160,185,0.8)';
+      g.lineWidth = 1.2;
+      for (let k = 0; k < 7; k++) {
+        let x = s * (0.15 + Math.random() * 0.7);
+        let y = Math.random() * s;
+        g.beginPath();
+        g.moveTo(x, y);
+        for (let j = 0; j < 4; j++) {
+          x += (Math.random() - 0.5) * 22;
+          y += (Math.random() - 0.5) * 22;
+          g.lineTo(x, y);
+        }
+        g.stroke();
+      }
+    },
+    256,
+  );
 const stripes = (a, b) =>
   canvasTex(`stripes${a}${b}`, (g, s) => {
     for (let i = 0; i < 8; i++) {
@@ -104,6 +140,9 @@ export function createLevelView(scene, level, phys) {
     return m;
   };
   const t = phys.terrain ?? buildTerrain(level);
+  const iceMat = new THREE.MeshStandardMaterial({ map: iceTex(), roughness: 0.15, metalness: 0.05, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const chunkGeo = new THREE.IcosahedronGeometry(1, 0);
+  const chunkMat = new THREE.MeshStandardMaterial({ color: 0xf2fbff, emissive: 0x2a4652, roughness: 0.1, flatShading: true, transparent: true, opacity: 0.85 });
   const deckMat = new THREE.MeshStandardMaterial({ map: planks(), roughness: 1 });
   const beamMat = new THREE.MeshStandardMaterial({ color: 0x8a6c50, roughness: 1 });
   const moundMat = new THREE.MeshStandardMaterial({ map: dirt(), roughness: 1, flatShading: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
@@ -134,6 +173,27 @@ export function createLevelView(scene, level, phys) {
               add(new THREE.Mesh(geo(t.positions, t.indices, t.uvs), dirtDeck ? moundMat : deckMat), true, true);
               const k = roadSkirt(part, 0.8);
               add(new THREE.Mesh(geo(k.positions, k.indices), dirtDeck ? moundSide : beamMat), true, true);
+            } else if (first.surface === 'ice') {
+              // ice: a glossy frosted sheet laid on the trail, with a few chunks of ice on the shoulders
+              const rb = drapedRibbon(part, t, 0.05);
+              const mesh = add(new THREE.Mesh(geo(rb.positions, rb.indices, rb.uvs), iceMat), false, true);
+              mesh.renderOrder = order++;
+              part.forEach((p, k) => {
+                if (k % 2) return;
+                const a = part[Math.max(0, k - 1)];
+                const b = part[Math.min(part.length - 1, k + 1)];
+                const L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+                for (const side of [-1, 1]) {
+                  const off = p.w / 2 + 0.6 + ((k * 7919) % 10) / 10;
+                  const x = p.x + ((b.z - a.z) / L) * off * side;
+                  const z = p.z - ((b.x - a.x) / L) * off * side;
+                  const r = 0.25 + ((k * 31 + (side > 0 ? 7 : 0)) % 5) * 0.08;
+                  const chunk = add(new THREE.Mesh(chunkGeo, chunkMat), true, true);
+                  chunk.position.set(x, t.heightAt(x, z) + r * 0.4, z);
+                  chunk.scale.setScalar(r);
+                  chunk.rotation.set(k, k * 2.3, side);
+                }
+              });
             }
             // plain trail (dirt / gravel) is painted into the terrain itself (spec §17)
           }
@@ -159,10 +219,23 @@ export function createLevelView(scene, level, phys) {
     const ring = add(new THREE.Mesh(new THREE.RingGeometry(p.r - 0.5, p.r, 48), new THREE.MeshStandardMaterial({ color, roughness: 1 })));
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(p.x, p.y + 0.05, p.z);
-    const label = textSprite(p.kind === 'finish' ? '終點' : '起點', color);
-    label.scale.set(3.6, 1.35, 1);
-    label.position.set(p.x, p.y + 11, p.z);
-    root.add(label);
+    // a small flag at the rim (about 1.5× the truck's height): enough to spot the disc up close, not a
+    // beacon across the map (finding it is the navigator's job)
+    const side = (p.spawnYaw ?? 0) + Math.PI / 2;
+    const fx = p.x + Math.sin(side) * (p.r + 0.7);
+    const fz = p.z + Math.cos(side) * (p.r + 0.7);
+    const poleH = 3.2;
+    const pole = add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, poleH, 6), new THREE.MeshStandardMaterial({ color: 0xe9e4da, roughness: 1 })), true);
+    pole.position.set(fx, p.y + poleH / 2, fz);
+    const cloth = add(
+      new THREE.Mesh(
+        new THREE.PlaneGeometry(1.1, 0.7),
+        p.kind === 'finish' ? new THREE.MeshStandardMaterial({ map: checker(), roughness: 1, side: THREE.DoubleSide }) : new THREE.MeshStandardMaterial({ color, roughness: 1, side: THREE.DoubleSide }),
+      ),
+      true,
+    );
+    cloth.position.set(fx + Math.sin(side) * 0.55, p.y + poleH - 0.4, fz + Math.cos(side) * 0.55);
+    cloth.rotation.y = side - Math.PI / 2;
   }
 
   // ---- moving / special objects ----
@@ -234,11 +307,6 @@ export function createLevelView(scene, level, phys) {
       arm.rotation.order = 'YXZ';
       o.arm = arm;
     }
-    if (o.kind === 'elevator') {
-      const sign = textSprite('停住就會上升', 0xffcc33, 512);
-      sign.position.set(d.x, d.y1 + 4, d.z);
-      root.add(sign);
-    }
     if (o.kind === 'seesaw') {
       const pivot = add(new THREE.Mesh(new THREE.CylinderGeometry(0.5, 1.2, 6, 8), postMat), true);
       pivot.position.set(d.x, d.y - 3.3, d.z);
@@ -287,9 +355,9 @@ export function createLevelView(scene, level, phys) {
       const sx = (H(Math.min(t.cols - 1, k + 1), r) - H(Math.max(0, k - 1), r)) / (2 * t.cellSize);
       const sz = (H(k, Math.min(t.rows - 1, r + 1)) - H(k, Math.max(0, r - 1))) / (2 * t.cellSize);
       const fc = colourAt(h, Math.hypot(sx, sz));
-      // trails and disc clearings are painted: bare dirt (or gravel) fading out past the edge
+      // trails and disc clearings are painted: bare dirt (gravel, ice) fading out past the edge
       const paint = 0.92 * (1 - ss(-0.6, 2.2, edge));
-      if (paint > 0) fc.lerp(t.gravel[i] ? gravelCol : dirtCol, paint);
+      if (paint > 0) fc.lerp(t.surface[i] === 1 ? gravelCol : dirtCol, paint); // ice is a sheet laid on top (above)
       col.push(fc.r, fc.g, fc.b);
     }
   }
@@ -419,21 +487,3 @@ function crossGeometry({ arm, inner, hy, hw }) {
   return mergeGeometries(parts);
 }
 
-function textSprite(text, color, width = 256) {
-  const c = document.createElement('canvas');
-  c.width = width;
-  c.height = 96;
-  const g = c.getContext('2d');
-  g.fillStyle = '#3b3835cc';
-  g.fillRect(0, 0, width, 96);
-  g.fillStyle = `#${color.toString(16).padStart(6, '0')}`;
-  g.font = '900 64px sans-serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText(text, width / 2, 52);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t }));
-  s.scale.set((8 * width) / 256, 3, 1);
-  return s;
-}

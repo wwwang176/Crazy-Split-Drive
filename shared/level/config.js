@@ -13,30 +13,30 @@ export const LEVEL = {
   // §13 tangled routes between small discs
   discR: 3.5,
   apron: 14, // flat dirt around a disc so a team can swing round to any trail (banks start beyond it)
-  discDistance: [75, 110], // ⅔ of the previous spacing: shorter drives, same number of obstacles (spec §16)
+  discDistance: [70, 98], // routes ≈270 m (spec §16)
   discTurn: 55, // ± degrees the next disc's bearing drifts
-  leaveDisc: 14,
+  leaveDisc: 12,
   turns: [2, 3], // big turns per route
   turnDeg: [40, 150],
-  turnRadius: [12.5, 22],
-  corridorHalf: 36,
+  turnRadius: [13.5, 20],
+  corridorHalf: 32,
   homeRadius: 15,
-  straightLen: [30, 84], // straights between turns (obstacles are dropped onto these)
+  straightLen: [30, 72],
   piecesPerRoute: [3, 5], // obstacles wanted on each route (about three times the first version)
   runSizes: [1, 2, 2, 3, 3], // each obstacle comes as a run of this many of the same kind (picked at random)
-  clusterGap: [2, 4], // m between the pieces of a run
-  approach: 30,
-  hubRadius: 25, // around a disc routes may overlap freely
+  clusterGap: [1, 2], // m between the pieces of a run (tight)
+  approach: 26,
+  hubRadius: 22,
   crossClear: 1,
   crossMinDeg: 30,
   sectionClear: 4,
-  sharedDiscFree: 45, // near the disc two sections share, their trails may meet
+  sharedDiscFree: 40,
   leadIn: 30, // meandering trail after a plaza
   between: 40, // meandering trail between two obstacles
   leadOut: 30,
   gradeMax: 0.15,
   steepMax: 0.32,
-  minRadius: 12,
+  minRadius: 11, // geometry sanity limit (the truck itself turns on ≈4.6 m)
   minWidth: 3.5,
   maxGap: 10,
   routeClearance: 8, // m between the edges of neighbouring routes (room for both ridges)

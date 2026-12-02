@@ -53,7 +53,7 @@ function fitAmp(make, A) {
 export const OBSTACLES = {
   narrowBridge: {
     params: (rng, ext) => ({
-      length: ext ? (ext === 'min' ? 24 : 40) : rng.range(24, 40),
+      length: ext ? (ext === 'min' ? 16 : 28) : rng.range(16, 28),
       width: ext === 'min' ? 4.2 : ext === 'max' ? 5.2 : rng.range(4.2, 5.2),
       bend: ext === 'max' ? 3 : ext === 'min' ? 0 : rng.chance(0.5) ? rng.range(1.5, 3) : 0,
     }),
@@ -78,7 +78,7 @@ export const OBSTACLES = {
 
   sCurve: {
     params: (rng, ext) => ({
-      length: ext === 'min' ? 40 : ext === 'max' ? 60 : rng.range(40, 60),
+      length: ext === 'min' ? 30 : ext === 'max' ? 45 : rng.range(30, 45),
       periods: ext === 'max' ? 1.5 : ext === 'min' ? 1 : rng.pick([1, 1.5]),
       amp: ext === 'max' ? 8 : ext === 'min' ? 5 : rng.range(5, 8),
     }),
@@ -155,7 +155,7 @@ export const OBSTACLES = {
       phase: rng.next(),
     }),
     build({ period, phase }) {
-      const L = 22; // timed gate
+      const L = 12; // timed gate
       return {
         length: L,
         segments: [straight(0, L)],
@@ -252,7 +252,7 @@ export const OBSTACLES = {
       phase: rng.next(),
     }),
     build({ period, phase }) {
-      const L = 24; // pendulum
+      const L = 14; // pendulum
       return {
         length: L,
         segments: [straight(0, L)],
@@ -264,7 +264,7 @@ export const OBSTACLES = {
 
   gravel: {
     params: (rng, ext) => ({
-      length: ext === 'max' ? 40 : ext === 'min' ? 24 : rng.range(24, 40),
+      length: ext === 'max' ? 28 : ext === 'min' ? 16 : rng.range(16, 28),
       bend: ext === 'max' ? 4 : ext === 'min' ? 2 : rng.range(2, 4),
     }),
     build({ length: L, bend }) {
@@ -278,11 +278,19 @@ export const OBSTACLES = {
     },
   },
 
+  ice: {
+    // a sheet of ice across the trail: the tyres barely grip (spec §17)
+    params: (rng, ext) => ({ length: ext === 'min' ? 16 : ext === 'max' ? 30 : rng.range(16, 30) }),
+    build({ length: L }) {
+      return { length: L, segments: [run(0, L, () => ({ surface: 'ice' }))], objects: [], envelope: W / 2 };
+    },
+  },
+
   // ---- added in the density pass (spec §14) ----
 
   moguls: {
     params: (rng, ext) => ({
-      length: ext === 'min' ? 24 : ext === 'max' ? 40 : rng.range(24, 40),
+      length: ext === 'min' ? 16 : ext === 'max' ? 28 : rng.range(16, 28),
       lambda: ext === 'min' ? 7 : ext === 'max' ? 9 : rng.range(7, 9),
       amp: ext === 'min' ? 0.45 : ext === 'max' ? 0.7 : rng.range(0.45, 0.7),
     }),
@@ -312,14 +320,14 @@ export const OBSTACLES = {
     }),
     build({ arm, period, phase, dir }) {
       const w = 13;
-      const L = 30; // revolving door
+      const L = 18; // revolving door
       return {
         length: L,
         segments: [
           [
-            ...run(0, 6, (t) => ({ w: W + (w - W) * smooth(t) })).slice(0, -1),
-            ...straight(6, L - 6, 0, { w }).slice(0, -1),
-            ...run(L - 6, L, (t) => ({ w: w + (W - w) * smooth(t) })),
+            ...run(0, 4, (t) => ({ w: W + (w - W) * smooth(t) })).slice(0, -1),
+            ...straight(4, L - 4, 0, { w }).slice(0, -1),
+            ...run(L - 4, L, (t) => ({ w: w + (W - w) * smooth(t) })),
           ],
         ],
         objects: [{ kind: 'spinner', z: L / 2, x: 0, y: 0, arm, period, phase, dir }],
@@ -371,22 +379,22 @@ export const OBSTACLES = {
       dir: rng.chance(0.5) ? 1 : -1,
     }),
     build({ count, period, phase, dir }) {
-      const L = 12 + count * 12;
+      const L = 6 + count * 10;
       const w = 13; // wide enough that each cannon stands on the dirt beside the way through
       return {
         length: L,
         segments: [
           [
-            ...run(0, 6, (t) => ({ w: W + (w - W) * smooth(t) })).slice(0, -1),
-            ...straight(6, L - 6, 0, { w }).slice(0, -1),
-            ...run(L - 6, L, (t) => ({ w: w + (W - w) * smooth(t) })),
+            ...run(0, 4, (t) => ({ w: W + (w - W) * smooth(t) })).slice(0, -1),
+            ...straight(4, L - 4, 0, { w }).slice(0, -1),
+            ...run(L - 4, L, (t) => ({ w: w + (W - w) * smooth(t) })),
           ],
         ],
         objects: Array.from({ length: count }, (_, i) => {
           const side = i % 2 ? -dir : dir; // the way this cannon fires (+1: toward +x)
           return {
             kind: 'cannonball',
-            z: 12 + i * 12,
+            z: 6 + i * 10,
             x: 0,
             y: 0,
             radius: 0.8,
@@ -408,10 +416,10 @@ export const OBSTACLES = {
   crates: {
     params: (rng, ext) => ({ walls: ext === 'min' ? 1 : ext === 'max' ? 3 : rng.int(1, 3) }),
     build({ walls }) {
-      const L = 8 + walls * 10;
+      const L = 4 + walls * 8;
       const objects = [];
       for (let k = 0; k < walls; k++) {
-        const z = 8 + k * 10;
+        const z = 4 + k * 8;
         const off = k % 2 ? 0.55 : 0;
         for (let x = -3.2 + off; x <= 3.2; x += 0.9) objects.push({ kind: 'crate', z, x, y: 0.4, size: 0.8 });
         for (let x = -2.75 + off; x <= 2.75; x += 0.9) objects.push({ kind: 'crate', z, x, y: 1.2, size: 0.8 });
@@ -426,5 +434,9 @@ export const OBSTACLE_TYPES = Object.keys(OBSTACLES);
 export function buildPiece(type, rng, ext, overrides = null) {
   const def = OBSTACLES[type];
   const params = { ...def.params(rng, ext), ...overrides };
-  return { type, params, ...def.build(params) };
+  const piece = { type, params, ...def.build(params) };
+  // every moving thing keeps its own rhythm: each period ±10% (so the cannons of one run, a run of
+  // pendulums, the bars of a sweeper ... never tick together). Extremes stay exact for the tests.
+  if (!ext) for (const o of piece.objects) if (o.period) o.period *= rng.range(0.9, 1.1);
+  return piece;
 }

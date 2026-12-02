@@ -1,7 +1,7 @@
 import { buildTerrain, roadIndex, terrainTriangles, toLocal, toWorld } from '../../../shared/level/generate.js';
 import { roadCollider, roadTop } from './roadGeometry.js';
 
-const GRAVEL_GRIP = 0.4;
+const GRIP = { gravel: 0.4, ice: 0.04 }; // tyre grip on special surfaces (1 = dirt); ice: almost none, but a stopped truck can still creep off it
 
 /**
  * Rapier side of a generated level (no Three.js, so it runs in Node tests).
@@ -9,7 +9,7 @@ const GRAVEL_GRIP = 0.4;
  * objects: [{kind, body, shape:{type:'box'|'ball', hx,hy,hz | r}, def}] for the view to mirror.
  */
 export function createLevelPhysics(R, world, level, opts = {}) {
-  const gravel = new Set();
+  const grip = new Map(); // collider handle → grip of its surface
   const idx = roadIndex(level);
 
   for (const s of level.sections) {
@@ -27,8 +27,8 @@ export function createLevelPhysics(R, world, level, opts = {}) {
             vertices = new Float32Array(t.positions);
             indices = new Uint32Array(t.indices);
           }
-          const col = world.createCollider(R.ColliderDesc.trimesh(vertices, indices).setFriction(0.9));
-          if (run.surf === 'gravel') gravel.add(col.handle);
+          const col = world.createCollider(R.ColliderDesc.trimesh(vertices, indices).setFriction(run.surf === 'ice' ? 0.01 : 0.9));
+          if (GRIP[run.surf]) grip.set(col.handle, GRIP[run.surf]);
         }
       }
     }
@@ -114,10 +114,29 @@ export function createLevelPhysics(R, world, level, opts = {}) {
       world.createCollider(R.ColliderDesc.cuboid(hs, hs, hs).setDensity(10).setFriction(0.3), body);
       objects.push({ kind: 'crate', def, body, shape: { type: 'box', hx: hs, hy: hs, hz: hs } });
     } else if (def.kind === 'seesaw') {
-      const body = kin(def, 0, 0, 0);
-      body.setRotation(qmul(yawQ(def.yaw ?? 0), rotX(-def.angle)), true);
-      world.createCollider(R.ColliderDesc.cuboid(def.w / 2, 0.3, def.len / 2).setTranslation(0, -0.3, 0).setFriction(0.9), body);
-      objects.push({ kind: 'seesaw', def, body, shape: { type: 'box', hx: def.w / 2, hy: 0.3, hz: def.len / 2, oy: -0.3 }, a: -def.angle });
+      // plain physics (spec §17): a plank on a hinge. It is a little heavier toward the entry end, so it
+      // rests with that end down, tips over under the truck's weight, and swings back once the truck is off
+      const w = toWorld(def.x, def.z, def.yaw ?? 0, 0, 0);
+      const pivot = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(w.x, def.y, w.z).setRotation(yawQ(def.yaw ?? 0)));
+      const body = world.createRigidBody(
+        R.RigidBodyDesc.dynamic()
+          .setTranslation(w.x, def.y, w.z)
+          .setRotation(yawQ(def.yaw ?? 0)) // built flat: the hinge's two frames must agree; gravity tips it
+          .setAngularDamping(0.3)
+          .setCanSleep(false),
+      );
+      const m = 260;
+      const [hx, hy, hz] = [def.w / 2, 0.06, def.len / 2]; // thin: its end lies almost flush with the trail when down
+      world.createCollider(
+        R.ColliderDesc.cuboid(hx, hy, hz)
+          .setTranslation(0, -hy, 0)
+          .setFriction(0.9)
+          .setMassProperties(m, { x: 0, y: -hy, z: -1.5 }, { x: (m * (4 * hy * hy + 4 * hz * hz)) / 12, y: (m * (4 * hx * hx + 4 * hz * hz)) / 12, z: (m * (4 * hx * hx + 4 * hy * hy)) / 12 }, { x: 0, y: 0, z: 0, w: 1 }),
+        body,
+      );
+      const hinge = world.createImpulseJoint(R.JointData.revolute({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }), pivot, body, true);
+      hinge.setLimits(-def.angle, def.angle);
+      objects.push({ kind: 'seesaw', def, body, shape: { type: 'box', hx, hy, hz, oy: -hy } });
     }
   }
 
@@ -153,7 +172,7 @@ export function createLevelPhysics(R, world, level, opts = {}) {
     },
     trackState: () => tracker.state(),
     time: () => time,
-    gripFor: (collider) => (collider && gravel.has(collider.handle) ? GRAVEL_GRIP : 1),
+    gripFor: (collider) => (collider ? grip.get(collider.handle) ?? 1 : 1),
     update(dt, car) {
       time += dt;
       const cp = car?.position();
@@ -396,12 +415,5 @@ function stepObject(o, t, dt, car, speed) {
     if (x !== null && o.x === null) o.fired = t; // a new shot: the view kicks the barrel back
     o.x = x;
     o.body.setNextKinematicTranslation(x === null ? at(0, -30, 0) : at(x, d.height, 0));
-  } else if (o.kind === 'seesaw') {
-    const on = loc && Math.abs(loc.lx) < d.w / 2 + 1 && Math.abs(loc.lz) < d.len / 2 + 1;
-    // settle toward whichever end the car will meet next (works from either direction and after a reset)
-    let target = loc && loc.lz > 0 ? d.angle : -d.angle;
-    if (on && Math.abs(loc.lz) <= 1) target = o.a;
-    o.a += Math.max(-0.5 * dt, Math.min(0.5 * dt, target - o.a));
-    o.body.setNextKinematicRotation(qmul(yawQ(h), rotX(o.a)));
   }
 }

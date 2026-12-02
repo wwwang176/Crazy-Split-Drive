@@ -110,12 +110,23 @@ export function createCar(R, world, { pos = { x: 0, y: 1, z: 0 }, yaw = 0 } = {}
         const aLat = speed * av.y; // v · yaw rate
         const raw = Math.max(-T.leanMax, Math.min(T.leanMax, T.leanPerAccel * aLat));
         car.leanWant += (raw - car.leanWant) * Math.min(1, dt / T.leanSmooth);
-        const contacts = [0, 1, 2, 3].filter((i) => vehicle.wheelIsInContact(i)).length;
-        car.airTime = contacts === 0 ? car.airTime + dt : 0;
-        if (car.airTime < 0.15) {
-          const k = (T.leanStiffness * (car.leanWant - roll) - T.leanDamping * rollRate) * dt;
+        // lean is measured against the ground under the wheels, not against level: on a side slope the
+        // truck lies on the slope (holding it level lifted the wheels on the low side off the ground)
+        const touching = [0, 1, 2, 3].filter((i) => vehicle.wheelIsInContact(i));
+        car.airTime = touching.length === 0 ? car.airTime + dt : 0;
+        if (touching.length >= 2 && car.airTime < 0.15) {
+          const n = { x: 0, y: 0, z: 0 };
+          for (const i of touching) {
+            const w = vehicle.wheelContactNormal(i);
+            if (w) [n.x, n.y, n.z] = [n.x + w.x, n.y + w.y, n.z + w.z];
+          }
+          // the ground's own sideways tilt along the truck: the slope of (n × forward), the ground's "right"
+          const rg = { x: n.y * fwd.z - n.z * fwd.y, y: n.z * fwd.x - n.x * fwd.z, z: n.x * fwd.y - n.y * fwd.x };
+          const len = Math.hypot(rg.x, rg.y, rg.z) || 1;
+          const groundRoll = Math.asin(Math.max(-1, Math.min(1, rg.y / len)));
+          const k = (T.leanStiffness * (groundRoll + car.leanWant - roll) - T.leanDamping * rollRate) * dt;
           body.applyTorqueImpulse({ x: fwd.x * k, y: fwd.y * k, z: fwd.z * k }, true);
-        } else car.leanWant = 0;
+        } else if (car.airTime >= 0.15) car.leanWant = 0;
       }
       car.lastOut = out;
       return out.events;

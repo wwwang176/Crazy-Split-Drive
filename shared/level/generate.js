@@ -864,7 +864,7 @@ function segmentIndex(level, cell = 12) {
         for (let i = 1; i < seg.length; i++) {
           const [a, b] = [seg[i - 1], seg[i]];
           // mounds (moguls) sit on ground at their base height, not on top of each bump
-          add({ ax: a.x, az: a.z, bx: b.x, bz: b.z, ay: a.y - (a.bump ?? 0), by: b.y - (b.bump ?? 0), gx: ((a.gx ?? 0) + (b.gx ?? 0)) / 2, gz: ((a.gz ?? 0) + (b.gz ?? 0)) / 2, w: (a.w + b.w) / 2, half: Math.max((a.w + b.w) / 4, a.env ?? 0, b.env ?? 0), carve: !!(a.carve && b.carve) });
+          add({ ax: a.x, az: a.z, bx: b.x, bz: b.z, ay: a.y - (a.bump ?? 0), by: b.y - (b.bump ?? 0), gx: ((a.gx ?? 0) + (b.gx ?? 0)) / 2, gz: ((a.gz ?? 0) + (b.gz ?? 0)) / 2, w: (a.w + b.w) / 2, half: Math.max((a.w + b.w) / 4, a.env ?? 0, b.env ?? 0), carve: !!(a.carve && b.carve), deck: !!(a.deck || b.deck), gravel: a.surface === 'gravel' && b.surface === 'gravel' });
         }
         // breaks (jump gaps, platforms) are carved valleys between two segments
         if (si < r.segments.length - 1) {
@@ -919,6 +919,11 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
   const rows = Math.ceil((b.maxZ - b.minZ + 2 * margin) / cellSize) + 1;
   const heights = new Float32Array(cols * rows);
   const clearance = new Float32Array(cols * rows).fill(1e9); // m from the nearest trail edge / disc apron
+  // painting the trails into the ground (spec §17): m outside the nearest plain trail's edge (negative =
+  // on it), that trail's surface height here, and whether it is gravel
+  const trailEdge = new Float32Array(cols * rows).fill(1e9);
+  const roadY = new Float32Array(cols * rows).fill(NaN);
+  const gravel = new Uint8Array(cols * rows);
   const L = LEVEL;
   const R = 42;
   for (let r = 0; r < rows; r++) {
@@ -933,7 +938,13 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
       let nearest = null;
       for (const q of idx.near(x, z, R)) {
         const { sg, d, y } = q;
-        clearance[r * cols + c] = Math.min(clearance[r * cols + c], d - sg.half);
+        const i = r * cols + c;
+        clearance[i] = Math.min(clearance[i], d - sg.half);
+        if (!sg.carve && !sg.deck && !sg.gap && d - sg.w / 2 < trailEdge[i]) {
+          trailEdge[i] = d - sg.w / 2;
+          roadY[i] = y;
+          gravel[i] = sg.gravel ? 1 : 0;
+        }
         if (sg.carve) {
           cut = Math.min(cut, y - L.carveDepth + Math.max(0, d - (sg.w / 2 + 2)) * 1.4);
           continue;
@@ -948,6 +959,12 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
       for (const p of level.plazas) {
         const d = Math.max(0, Math.hypot(x - p.x, z - p.z) - p.r - L.apron);
         clearance[r * cols + c] = Math.min(clearance[r * cols + c], d);
+        const dd = Math.hypot(x - p.x, z - p.z) - p.r - L.apron; // the disc clearing is bare dirt too
+        if (dd < trailEdge[r * cols + c]) {
+          trailEdge[r * cols + c] = dd;
+          roadY[r * cols + c] = p.y;
+          gravel[r * cols + c] = 0;
+        }
         if (d > R) continue;
         h = Math.min(h, p.y - L.terrainBelow + Math.max(0, d - 20) * 0.9);
         pad = Math.max(pad, p.y - 0.05 - d * L.plazaSlope);
@@ -988,7 +1005,7 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
       }
     }
   }
-  return { minX, minZ, cols, rows, cellSize, heights, heightAt: (x, z) => sampleGrid(heights, cols, rows, minX, minZ, cellSize, x, z) };
+  return { minX, minZ, cols, rows, cellSize, heights, trailEdge, roadY, gravel, heightAt: (x, z) => sampleGrid(heights, cols, rows, minX, minZ, cellSize, x, z) };
 }
 
 const smoothstep = (t) => {

@@ -97,3 +97,16 @@ test('body lean in a steady turn is steady (no jitter) and does not tip the truc
   expect(Math.max(...rolls) - Math.min(...rolls)).toBeLessThan(1); // and holds it
   expect(car.upY()).toBeGreaterThan(0.9);
 });
+
+// Spec §16: the lean follows the ground; on a side slope all four wheels stay down
+test('parked across a side slope, all four wheels stay on the ground', () => {
+  const world = createWorld(R);
+  const a = (15 * Math.PI) / 180;
+  world.createCollider(R.ColliderDesc.cuboid(60, 1, 60).setRotation({ x: 0, y: 0, z: Math.sin(a / 2), w: Math.cos(a / 2) }).setTranslation(0, -1, 0).setFriction(0.9));
+  const car = createCar(R, world, { pos: { x: 0, y: 2.5, z: 0 } });
+  for (let k = 0; k < 60 * 4; k++) {
+    car.update(1 / 60, { left: false, right: false, throttle: false, brake: true, clutch: false }, { up: 0, down: 0 });
+    world.step();
+  }
+  expect([0, 1, 2, 3].filter((i) => car.vehicle.wheelIsInContact(i)).length).toBe(4);
+});

@@ -104,8 +104,6 @@ export function createLevelView(scene, level, phys) {
     return m;
   };
   const t = phys.terrain ?? buildTerrain(level);
-  const trailMat = new THREE.MeshStandardMaterial({ map: dirt(), roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const gravelMat = new THREE.MeshStandardMaterial({ map: gravelTex(), roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const deckMat = new THREE.MeshStandardMaterial({ map: planks(), roughness: 1 });
   const beamMat = new THREE.MeshStandardMaterial({ color: 0x8a6c50, roughness: 1 });
   const moundMat = new THREE.MeshStandardMaterial({ map: dirt(), roughness: 1, flatShading: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
@@ -136,11 +134,8 @@ export function createLevelView(scene, level, phys) {
               add(new THREE.Mesh(geo(t.positions, t.indices, t.uvs), dirtDeck ? moundMat : deckMat), true, true);
               const k = roadSkirt(part, 0.8);
               add(new THREE.Mesh(geo(k.positions, k.indices), dirtDeck ? moundSide : beamMat), true, true);
-            } else {
-              const rb = drapedRibbon(part, t);
-              const mesh = add(new THREE.Mesh(geo(rb.positions, rb.indices, rb.uvs), first.surface === 'gravel' ? gravelMat : trailMat), false, true);
-              mesh.renderOrder = order++;
             }
+            // plain trail (dirt / gravel) is painted into the terrain itself (spec §17)
           }
           start = i;
         }
@@ -149,13 +144,8 @@ export function createLevelView(scene, level, phys) {
   }
 
   // ---- discs: a dirt clearing; only start and finish are marked (junctions on the way are unmarked) ----
-  const padMat = new THREE.MeshStandardMaterial({ color: 0xcdb895, roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   for (const p of level.plazas) {
-    const pad = add(new THREE.Mesh(new THREE.CircleGeometry(p.r + 7, 40), padMat), false, true);
-    pad.rotation.x = -Math.PI / 2;
-    pad.position.set(p.x, p.y - 0.02, p.z);
-    pad.renderOrder = 1; // under every trail strip
-    if (p.kind === 'cp') continue;
+    if (p.kind === 'cp') continue; // the clearing itself is painted ground
     const color = p.kind === 'finish' ? 0xe2c46a : 0x86a9cc;
     const fill = add(
       new THREE.Mesh(
@@ -284,13 +274,22 @@ export function createLevelView(scene, level, phys) {
     c.lerp(sand, 1 - ss(0.6, 1.8, rel));
     return c;
   };
+  const dirtCol = new THREE.Color(0xc8bb9f); // soft, greyish dirt that sits quietly in the landscape
+  const gravelCol = new THREE.Color(0xb7b0a4);
   for (let r = 0; r < t.rows; r++) {
     for (let k = 0; k < t.cols; k++) {
-      const h = H(k, r);
+      const i = r * t.cols + k;
+      let h = H(k, r);
+      // under a trail the ground is drawn at the road's own height (the collider there is the road)
+      const edge = t.trailEdge[i];
+      if (edge <= 0.3 && Number.isFinite(t.roadY[i])) h = Math.max(h, t.roadY[i]);
       pos.push(t.minX + k * t.cellSize, h, t.minZ + r * t.cellSize);
       const sx = (H(Math.min(t.cols - 1, k + 1), r) - H(Math.max(0, k - 1), r)) / (2 * t.cellSize);
       const sz = (H(k, Math.min(t.rows - 1, r + 1)) - H(k, Math.max(0, r - 1))) / (2 * t.cellSize);
       const fc = colourAt(h, Math.hypot(sx, sz));
+      // trails and disc clearings are painted: bare dirt (or gravel) fading out past the edge
+      const paint = 0.92 * (1 - ss(-0.6, 2.2, edge));
+      if (paint > 0) fc.lerp(t.gravel[i] ? gravelCol : dirtCol, paint);
       col.push(fc.r, fc.g, fc.b);
     }
   }

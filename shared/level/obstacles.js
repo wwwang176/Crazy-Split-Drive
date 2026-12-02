@@ -1,0 +1,286 @@
+import { LEVEL } from './config.js';
+
+// Obstacle pieces (spec §7.4). Each build() returns geometry in piece-local coordinates:
+// z runs 0..length along the route, x is lateral offset from the route line, y is height
+// above the route's base. Every piece starts and ends at x=0, y=0 with normal road width.
+// segments: continuous road runs; a gap between two segments is a jump.
+// objects: moving / special things the host builds (gate, sweeper, ...).
+
+const W = LEVEL.roadW;
+const S = LEVEL.sample;
+export const smooth = (t) => t * t * (3 - 2 * t);
+
+/** Sample z0..z1 (inclusive) every ≤ S metres; fn(t, z) → partial point. */
+export function run(z0, z1, fn) {
+  const n = Math.max(1, Math.ceil((z1 - z0) / S));
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const z = z0 + (z1 - z0) * t;
+    pts.push({ z, x: 0, y: 0, w: W, ...fn(t, z) });
+  }
+  return pts;
+}
+
+const straight = (z0, z1, y = 0, extra = {}) => run(z0, z1, () => ({ y, ...extra }));
+/** Bend that leaves and returns to x=0: x = A(1−cos 2πt)/2. Peak curvature A·2π²/L². */
+const bendAmp = (L, want) => Math.min(want, (L * L) / (2 * Math.PI * Math.PI * (LEVEL.minRadius + 2)));
+
+export function minRadius(pts) {
+  let m = Infinity;
+  for (let i = 2; i < pts.length; i++) {
+    const [a, b, c] = [pts[i - 2], pts[i - 1], pts[i]];
+    const ab = Math.hypot(b.x - a.x, b.z - a.z);
+    const bc = Math.hypot(c.x - b.x, c.z - b.z);
+    const ca = Math.hypot(a.x - c.x, a.z - c.z);
+    const cross = Math.abs((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x));
+    if (cross > 1e-9) m = Math.min(m, (ab * bc * ca) / (2 * cross));
+  }
+  return m;
+}
+
+/** Shrink amplitude until the sampled curve keeps the minimum turning radius (with margin). */
+function fitAmp(make, A) {
+  const target = LEVEL.minRadius + 2;
+  for (let k = 0; k < 8; k++) {
+    const R = minRadius(make(A));
+    if (R >= target) return A;
+    A *= Math.max(0.5, (R / target) * 0.97);
+  }
+  return A;
+}
+
+export const OBSTACLES = {
+  narrowBridge: {
+    params: (rng, ext) => ({
+      length: ext ? (ext === 'min' ? 30 : 50) : rng.range(30, 50),
+      width: ext === 'min' ? 3.6 : ext === 'max' ? 5 : rng.range(3.6, 5),
+      bend: ext === 'max' ? 3 : ext === 'min' ? 0 : rng.chance(0.5) ? rng.range(1.5, 3) : 0,
+    }),
+    build({ length, width, bend }) {
+      const L = length;
+      const A = bendAmp(L, bend);
+      const taper = 4;
+      return {
+        length: L + taper * 2,
+        segments: [
+          [
+            ...run(0, taper, (t) => ({ w: W + (width - W) * smooth(t) })).slice(0, -1),
+            ...run(taper, taper + L, (t) => ({ w: width, x: (A * (1 - Math.cos(2 * Math.PI * t))) / 2 })).slice(0, -1),
+            ...run(taper + L, L + taper * 2, (t) => ({ w: width + (W - width) * smooth(t) })),
+          ],
+        ],
+        objects: [],
+        envelope: W / 2 + A,
+      };
+    },
+  },
+
+  sCurve: {
+    params: (rng, ext) => ({
+      length: ext === 'min' ? 60 : ext === 'max' ? 90 : rng.range(60, 90),
+      periods: ext === 'max' ? 1.5 : ext === 'min' ? 1 : rng.pick([1, 1.5]),
+      amp: ext === 'max' ? 8 : ext === 'min' ? 5 : rng.range(5, 8),
+    }),
+    build({ length: L, periods, amp }) {
+      const k = (2 * Math.PI * periods) / L;
+      // windowed so it starts and ends straight
+      const make = (A) =>
+        run(0, L, (t, z) => {
+          const env = Math.min(1, t * 6, (1 - t) * 6);
+          return { x: A * Math.sin(k * z) * smooth(env) };
+        });
+      const A = fitAmp(make, amp);
+      return { length: L, segments: [make(A)], objects: [], envelope: W / 2 + A };
+    },
+  },
+
+  jump: {
+    params: (rng, ext) => ({
+      rise: ext === 'max' ? 2.6 : ext === 'min' ? 2 : rng.range(2, 2.6),
+      gap: ext === 'max' ? 9 : ext === 'min' ? 6 : rng.range(6, 9),
+    }),
+    build({ rise, gap }) {
+      const up = 14;
+      const drop = 1;
+      const land = 6;
+      const yLand = rise - drop;
+      const down = (1.5 * yLand) / 0.12;
+      const z1 = up;
+      const z2 = up + gap;
+      const z3 = z2 + land;
+      const z4 = z3 + down;
+      return {
+        length: z4,
+        segments: [
+          run(0, z1, (t) => ({ y: rise * smooth(t), steep: true })),
+          [...straight(z2, z3, yLand, { steep: true }).slice(0, -1), ...run(z3, z4, (t) => ({ y: yLand * (1 - smooth(t)) }))],
+        ],
+        objects: [],
+        gaps: [gap],
+        envelope: W / 2,
+        iconAt: up,
+      };
+    },
+  },
+
+  steepSlope: {
+    params: (rng, ext) => ({
+      height: ext === 'max' ? 7 : ext === 'min' ? 4 : rng.range(4, 7),
+      peak: ext === 'max' ? 0.3 : ext === 'min' ? 0.24 : rng.range(0.24, 0.3),
+    }),
+    build({ height: H, peak }) {
+      const up = (1.5 * H) / peak;
+      const top = 10;
+      const down = (1.5 * H) / 0.13;
+      return {
+        length: up + top + down,
+        segments: [
+          [
+            ...run(0, up, (t) => ({ y: H * smooth(t), steep: true })).slice(0, -1),
+            ...straight(up, up + top, H).slice(0, -1),
+            ...run(up + top, up + top + down, (t) => ({ y: H * (1 - smooth(t)) })),
+          ],
+        ],
+        objects: [],
+        envelope: W / 2,
+        iconAt: up / 2,
+      };
+    },
+  },
+
+  timedGate: {
+    params: (rng, ext) => ({
+      period: ext === 'min' ? 4 : ext === 'max' ? 7 : rng.range(4, 7),
+      phase: rng.next(),
+    }),
+    build({ period, phase }) {
+      const L = 30;
+      return {
+        length: L,
+        segments: [straight(0, L)],
+        objects: [{ kind: 'gate', z: L / 2, x: 0, y: 0, w: W + 2, period, phase, openFrac: 0.45 }],
+        envelope: W / 2 + 1.5,
+      };
+    },
+  },
+
+  sweeper: {
+    params: (rng, ext) => ({
+      bars: ext === 'max' ? 3 : ext === 'min' ? 1 : rng.int(1, 3),
+      period: ext === 'min' ? 3 : ext === 'max' ? 5 : rng.range(3, 5),
+      phase: rng.next(),
+    }),
+    build({ bars, period, phase }) {
+      const w = 10;
+      const L = 18 + bars * 10;
+      return {
+        length: L,
+        segments: [
+          [
+            ...run(0, 4, (t) => ({ w: W + (w - W) * smooth(t) })).slice(0, -1),
+            ...straight(4, L - 4, 0, { w }).slice(0, -1),
+            ...run(L - 4, L, (t) => ({ w: w + (W - w) * smooth(t) })),
+          ],
+        ],
+        objects: Array.from({ length: bars }, (_, i) => ({
+          kind: 'sweeper',
+          z: 14 + i * 10,
+          x: 0,
+          y: 0,
+          roadW: w,
+          period: period * (1 + 0.15 * i),
+          phase: (phase + i * 0.37) % 1,
+        })),
+        envelope: w / 2,
+      };
+    },
+  },
+
+  elevator: {
+    params: (rng, ext) => ({ height: ext === 'max' ? 7 : ext === 'min' ? 4.5 : rng.range(4.5, 7) }),
+    build({ height: H }) {
+      const lead = 10;
+      const plat = 11;
+      const z1 = lead;
+      const z2 = lead + plat;
+      const top = 10;
+      const down = (1.5 * H) / 0.12;
+      return {
+        length: z2 + top + down,
+        segments: [
+          straight(0, z1),
+          [...straight(z2, z2 + top, H).slice(0, -1), ...run(z2 + top, z2 + top + down, (t) => ({ y: H * (1 - smooth(t)) }))],
+        ],
+        objects: [
+          { kind: 'elevator', z: (z1 + z2) / 2, x: 0, y: 0, y1: H, len: plat, w: W + 1 },
+          { kind: 'wall', z: z2 + 0.6, x: 0, y: H / 2 - 0.6, hx: W / 2 + 1, hy: H / 2 + 0.55, hz: 0.6 },
+        ],
+        platform: true,
+        envelope: W / 2 + 1,
+        iconAt: (z1 + z2) / 2,
+      };
+    },
+  },
+
+  seesaw: {
+    params: () => ({}),
+    build() {
+      const lead = 8;
+      const len = 22;
+      const angle = 0.18;
+      const lift = (len / 2) * Math.sin(angle);
+      const z1 = lead;
+      const z2 = lead + len;
+      const L = z2 + 8;
+      return {
+        length: L,
+        segments: [straight(0, z1), straight(z2, L)],
+        objects: [{ kind: 'seesaw', z: (z1 + z2) / 2, x: 0, y: lift, len, w: 6.5, angle }],
+        platform: true,
+        envelope: W / 2,
+        iconAt: (z1 + z2) / 2,
+      };
+    },
+  },
+
+  pendulum: {
+    params: (rng, ext) => ({
+      period: ext === 'min' ? 3 : ext === 'max' ? 5 : rng.range(3, 5),
+      phase: rng.next(),
+    }),
+    build({ period, phase }) {
+      const L = 30;
+      return {
+        length: L,
+        segments: [straight(0, L)],
+        objects: [{ kind: 'pendulum', z: L / 2, x: 0, y: 0, arm: 7.5, pivotH: 9.2, maxAngle: 0.95, radius: 1.6, period, phase, postX: W / 2 + 1.2 }],
+        envelope: W / 2 + 1.8,
+      };
+    },
+  },
+
+  gravel: {
+    params: (rng, ext) => ({
+      length: ext === 'max' ? 60 : ext === 'min' ? 40 : rng.range(40, 60),
+      bend: ext === 'max' ? 4 : ext === 'min' ? 2 : rng.range(2, 4),
+    }),
+    build({ length: L, bend }) {
+      const A = bendAmp(L, bend);
+      return {
+        length: L,
+        segments: [run(0, L, (t) => ({ x: (A * (1 - Math.cos(2 * Math.PI * t))) / 2, surface: 'gravel' }))],
+        objects: [],
+        envelope: W / 2 + A,
+      };
+    },
+  },
+};
+
+export const OBSTACLE_TYPES = Object.keys(OBSTACLES);
+
+export function buildPiece(type, rng, ext) {
+  const def = OBSTACLES[type];
+  const params = def.params(rng, ext);
+  return { type, params, ...def.build(params) };
+}

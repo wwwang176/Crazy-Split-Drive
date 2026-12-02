@@ -174,7 +174,7 @@ export function createLevelView(scene, level, phys) {
     pendulum: new THREE.MeshStandardMaterial({ color: 0x77736c, roughness: 1, flatShading: true }),
     spinner: new THREE.MeshStandardMaterial({ map: stripes('#d9a020', '#2b2b2b') }),
     post: new THREE.MeshStandardMaterial({ map: stripes('#d23a3a', '#f2f2f2') }),
-    boulder: new THREE.MeshStandardMaterial({ color: 0x8a8278, roughness: 1, flatShading: true }),
+    cannonball: new THREE.MeshStandardMaterial({ color: 0x202020, roughness: 0.4, metalness: 0.6 }),
     crate: new THREE.MeshStandardMaterial({ map: planks(), color: 0xe0b070 }),
   };
   const postMat = new THREE.MeshStandardMaterial({ color: 0x5a3d22, roughness: 1 });
@@ -193,6 +193,32 @@ export function createLevelView(scene, level, phys) {
     };
     if (o.kind === 'wall') place(mesh, 0, d.y, 0);
     if (o.kind === 'post') place(mesh, 0, d.y + d.hy, 0);
+    if (o.kind === 'cannonball') {
+      // carriage + wheels + barrel aimed across the trail
+      const gun = new THREE.Group();
+      const iron = new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.5, metalness: 0.5 });
+      const carriage = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.6, 1.2), postMat);
+      carriage.position.y = 0.5;
+      gun.add(carriage);
+      for (const sz of [-0.7, 0.7]) {
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.2, 12), postMat);
+        wheel.rotation.x = Math.PI / 2;
+        wheel.position.set(0, 0.55, sz);
+        gun.add(wheel);
+      }
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.45, 2.4, 14), iron);
+      barrel.rotation.z = (-Math.PI / 2) * d.side; // muzzle toward the trail
+      barrel.position.set(0.6 * d.side, d.height, 0);
+      gun.add(barrel);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.08, 8, 16), iron);
+      ring.rotation.y = Math.PI / 2;
+      ring.position.set(1.8 * d.side, d.height, 0);
+      gun.add(ring);
+      gun.traverse((n) => n.isMesh && (n.castShadow = true));
+      place(gun, d.cannonX, d.y, 0);
+      root.add(gun);
+      o.barrel = barrel;
+    }
     if (o.kind === 'spinner') {
       place(add(new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.9, 2.8, 10), postMat), true), 0, d.y + 1.4, 0);
     }
@@ -298,6 +324,11 @@ export function createLevelView(scene, level, phys) {
         const q = o.body.rotation();
         mesh.position.set(p.x, p.y, p.z);
         mesh.quaternion.set(q.x, q.y, q.z, q.w);
+        if (o.barrel) {
+          // recoil for a moment after each shot
+          const since = o.fired == null ? 9 : phys.time() - o.fired;
+          o.barrel.position.x = (0.6 - 0.5 * Math.max(0, 1 - since / 0.4)) * o.def.side;
+        }
         if (o.arm) {
           const d = o.def;
           o.arm.position.set((d.x + p.x) / 2, (d.y + d.pivotH + p.y) / 2, (d.z + p.z) / 2);

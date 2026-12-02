@@ -238,7 +238,7 @@ function homeIn(t, B) {
  */
 const PIECE_GAP = 12;
 /** Obstacles that can come as a tight run of two or three of the same kind. */
-const CLUSTERS = new Set(['boulders', 'pendulum', 'timedGate', 'spinner', 'jump', 'crates', 'sweeper']);
+const CLUSTERS = new Set(['cannons', 'pendulum', 'timedGate', 'spinner', 'jump', 'crates', 'sweeper']);
 function furnish(rng, tr, trails, wanted, opts, routeId, A, prevNear = []) {
   const others = [...trails.filter((o) => o !== tr).flatMap((o) => o.segments.flat()), ...prevNear];
   const own = tr.segments.flat();
@@ -261,7 +261,7 @@ function furnish(rng, tr, trails, wanted, opts, routeId, A, prevNear = []) {
   let need = wanted.length;
   for (const type of pool) {
     if (need === 0) break;
-    // sometimes a run of the same obstacle, a few metres apart (three boulder lanes in a row, ...)
+    // sometimes a run of the same obstacle, a few metres apart (three cannons in a row, ...)
     const n = !opts.types && CLUSTERS.has(type) && rng.chance(LEVEL.clusterChance) ? rng.int(2, 3) : 1;
     const unit = [];
     let length = 0;

@@ -13,6 +13,6 @@ export const OBSTACLE_ICONS = {
   moguls: { glyph: '波', color: '#b07a3a', name: '波浪路' },
   spinner: { glyph: '轉', color: '#e0a020', name: '旋轉門' },
   slalom: { glyph: '繞', color: '#e05050', name: '繞樁' },
-  boulders: { glyph: '石', color: '#6f6f6f', name: '滾石' },
+  cannons: { glyph: '砲', color: '#3d3d3d', name: '砲台' },
   crates: { glyph: '箱', color: '#c8873a', name: '箱子牆' },
 };

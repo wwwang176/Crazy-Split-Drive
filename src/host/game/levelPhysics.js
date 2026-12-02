@@ -102,10 +102,11 @@ export function createLevelPhysics(R, world, level, opts = {}) {
     } else if (def.kind === 'post') {
       fixedBox(def, def.hx, def.hy, def.hz, def.x0 ?? 0, def.y + def.hy, 0);
       objects.push({ kind: 'post', def, body: null, shape: { type: 'box', hx: def.hx, hy: def.hy, hz: def.hz } });
-    } else if (def.kind === 'boulder') {
+    } else if (def.kind === 'cannonball') {
       const body = kin(def, 0, -30, 0);
-      world.createCollider(R.ColliderDesc.ball(def.radius).setRestitution(0.3), body);
-      objects.push({ kind: 'boulder', def, body, shape: { type: 'ball', r: def.radius }, roll: 0 });
+      world.createCollider(R.ColliderDesc.ball(def.radius).setRestitution(0.4), body);
+      fixedBox(def, 0.8, 0.7, 0.7, def.cannonX, def.y + 0.7, 0); // the cannon itself is solid
+      objects.push({ kind: 'cannonball', def, body, shape: { type: 'ball', r: def.radius }, x: null });
     } else if (def.kind === 'crate') {
       const w = toWorld(def.x, def.z, def.yaw ?? 0, 0, 0);
       const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(w.x, def.y, w.z).setRotation(yawQ(def.yaw ?? 0)).setLinearDamping(0.2).setAngularDamping(0.4));
@@ -141,10 +142,10 @@ export function createLevelPhysics(R, world, level, opts = {}) {
       return minY === null || pos.y < minY - 3.5 || pos.y < level.water + 1;
     },
     /** Follow which trail the car is driving on (call every physics step while running). */
-    track(pos, dt) {
+    track(pos, dt, heading = null, speed = 0) {
       const at = this.plazaAt(pos);
       if (at >= 0) return tracker.onDisc(at);
-      if (!this.isFallen(pos)) tracker.update(pos, dt);
+      if (!this.isFallen(pos)) tracker.update(pos, dt, heading, speed);
     },
     /** Where a reset puts the car: back on the trail it last drove, before any obstacle; else its disc. */
     resetPose(checkpoint) {
@@ -219,14 +220,28 @@ export function createTracker(level) {
       st = { disc: i };
       pending = null;
     },
-    update(pos, dt) {
+    /**
+     * pos: car position; heading/speed (optional): the car's yaw and forward speed. The direction a
+     * reset faces is taken from the way the car points while driving forward along the trail, so
+     * sliding or reversing just before leaving the trail does not turn it round.
+     */
+    update(pos, dt, heading = null, speed = 0) {
       const c = under(pos);
       if (!c.size) return;
+      const facing = (k, pi) => {
+        if (heading == null || speed < 1.5) return 0;
+        const pts = routes[k].pts;
+        const [a, b] = [pts[Math.max(0, pi - 1)], pts[Math.min(pts.length - 1, pi + 1)]];
+        const cos = Math.cos(heading - Math.atan2(b.x - a.x, b.z - a.z));
+        return Math.abs(cos) > 0.7 ? Math.sign(cos) : 0;
+      };
       if (st.route != null) {
         const mine = c.get(st.route);
         const s = mine && routes[st.route].pts[mine.pi].s;
         if (mine && Math.abs(s - st.s) < 15) {
-          if (Math.abs(s - st.s) > 0.5) st.dir = Math.sign(s - st.s);
+          const f = facing(st.route, mine.pi);
+          if (f) st.dir = f;
+          else if (heading == null && Math.abs(s - st.s) > 0.5) st.dir = Math.sign(s - st.s);
           st.s = s;
           pending = null;
           return;
@@ -236,15 +251,16 @@ export function createTracker(level) {
       let k = null;
       let bd = Infinity;
       for (const [rk, v] of c) if (v.d < bd) [bd, k] = [v.d, rk];
-      const s = routes[k].pts[c.get(k).pi].s;
+      const pi = c.get(k).pi;
+      const s = routes[k].pts[pi].s;
       if (st.route == null) {
-        st = { route: k, s, dir: 1 };
+        st = { route: k, s, dir: facing(k, pi) || 1 };
         return;
       }
       if (!pending || pending.k !== k) pending = { k, t: 0, s0: s };
       pending.t += dt;
       if (pending.t >= SWITCH_SECS) {
-        st = { route: k, s, dir: s >= pending.s0 ? 1 : -1 };
+        st = { route: k, s, dir: facing(k, pi) || (s >= pending.s0 ? 1 : -1) };
         pending = null;
       }
     },
@@ -288,12 +304,12 @@ export function spinnerAngle(d, t) {
   return d.dir * 2 * Math.PI * (t / d.period + d.phase);
 }
 
-/** Boulder lateral position at time t, or null while it waits off the trail. */
-export function boulderX(d, t) {
-  const u = frac(t / d.period + d.phase);
-  const roll = 0.6; // share of the period spent rolling across
-  if (u > roll) return null;
-  return d.dir * (-d.span + (2 * d.span * u) / roll);
+/** Cannonball lateral position at time t (from the muzzle across the trail), or null between shots. */
+export function cannonballX(d, t) {
+  const since = frac(t / d.period + d.phase) * d.period; // seconds since the last shot
+  const flight = Math.abs(d.to - d.from) / d.speed;
+  if (since > flight) return null;
+  return d.from + ((d.to - d.from) * since) / flight;
 }
 
 export function rotZ(a) {
@@ -363,16 +379,11 @@ function stepObject(o, t, dt, car, speed) {
     o.body.setNextKinematicTranslation({ ...at(0, 0, 0), y: o.top - 0.5 });
   } else if (o.kind === 'spinner') {
     o.body.setNextKinematicRotation(yawQ(h + spinnerAngle(d, t)));
-  } else if (o.kind === 'boulder') {
-    const x = boulderX(d, t);
+  } else if (o.kind === 'cannonball') {
+    const x = cannonballX(d, t);
+    if (x !== null && o.x === null) o.fired = t; // a new shot: the view kicks the barrel back
     o.x = x;
-    if (x === null) o.body.setNextKinematicTranslation(at(0, -30, 0));
-    else {
-      o.roll = (o.roll ?? 0) + ((x - (o.lastX ?? x)) / d.radius);
-      o.body.setNextKinematicTranslation(at(x, d.radius, 0));
-      o.body.setNextKinematicRotation(qmul(yawQ(h), rotZ(-o.roll)));
-    }
-    o.lastX = x;
+    o.body.setNextKinematicTranslation(x === null ? at(0, -30, 0) : at(x, d.height, 0));
   } else if (o.kind === 'seesaw') {
     const on = loc && Math.abs(loc.lx) < d.w / 2 + 1 && Math.abs(loc.lz) < d.len / 2 + 1;
     // settle toward whichever end the car will meet next (works from either direction and after a reset)

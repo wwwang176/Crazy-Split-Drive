@@ -1,5 +1,5 @@
 import { createCar, createWorld } from '../../src/host/game/vehicle.js';
-import { boulderX, createLevelPhysics, spinnerAngle } from '../../src/host/game/levelPhysics.js';
+import { cannonballX, createLevelPhysics, spinnerAngle } from '../../src/host/game/levelPhysics.js';
 import { toLocal, toWorld } from '../../shared/level/generate.js';
 
 const DT = 1 / 60;
@@ -35,7 +35,7 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
   });
   const mine = (o) => ids.includes(o.def.route);
   const objs = (k) => phys.objects.filter((o) => o.kind === k && mine(o));
-  const [elevators, gates, sweepers, pendulums, spinners, boulders] = ['elevator', 'gate', 'sweeper', 'pendulum', 'spinner', 'boulder'].map(objs);
+  const [elevators, gates, sweepers, pendulums, spinners, cannonballs] = ['elevator', 'gate', 'sweeper', 'pendulum', 'spinner', 'cannonball'].map(objs);
   const slaloms = level.objects.filter((o) => o.kind === 'slalom' && ids.includes(o.route));
   const pieceAt = (route, s) => level.sections.flatMap((x) => x.routes).find((r) => r.id === route)?.segments.flat().find((q) => q.s >= s)?.piece;
   const gaps = level.sections.flatMap((s, k) => s.routes[pick(k, s.routes.length)].breaks.filter((b) => b.kind === 'gap').map((b) => ({ ...b, route: ids[k] })));
@@ -181,9 +181,9 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
         return false;
       });
     }
-    for (const o of boulders) {
+    for (const o of cannonballs) {
       timed(o, o.def.radius + 2.6, 8, (d, tt) => {
-        const x = boulderX(d, tt);
+        const x = cannonballX(d, tt);
         return x !== null && Math.abs(x) < d.radius + 1.6;
       });
     }
@@ -204,7 +204,7 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
     phys.update(DT, car);
     world.step();
     const pos = car.position();
-    phys.track(pos, DT);
+    phys.track(pos, DT, car.yaw(), car.speed());
     if (trace && Math.round(t * 60) % 30 === 0) trace(`${t.toFixed(1)} i${i}/${path.length} s${sNow.toFixed(0)} ${here.route} pos(${pos.x.toFixed(1)},${pos.y.toFixed(1)},${pos.z.toFixed(1)}) err ${err.toFixed(2)} v ${v.toFixed(1)} tgtV ${target} g${g.gear}`);
     const at = phys.plazaAt(pos);
     if (at === phys.finishIndex) return { ok: true, t: Math.round(t), resets };

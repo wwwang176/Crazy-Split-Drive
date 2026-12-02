@@ -362,30 +362,45 @@ export const OBSTACLES = {
     },
   },
 
-  boulders: {
+  cannons: {
+    // a cannon at the trail edge, muzzle across the trail, fires a ball over it every few seconds
     params: (rng, ext) => ({
       count: ext === 'min' ? 1 : ext === 'max' ? 3 : rng.int(1, 3),
-      period: ext === 'min' ? 4 : ext === 'max' ? 6 : rng.range(4, 6),
+      period: ext === 'min' ? 3 : ext === 'max' ? 5 : rng.range(3, 5),
       phase: rng.next(),
       dir: rng.chance(0.5) ? 1 : -1,
     }),
     build({ count, period, phase, dir }) {
       const L = 22 + count * 14;
+      const w = 13; // wide enough that each cannon stands on the dirt beside the way through
       return {
         length: L,
-        segments: [straight(0, L)],
-        objects: Array.from({ length: count }, (_, i) => ({
-          kind: 'boulder',
-          z: 18 + i * 14,
-          x: 0,
-          y: 0,
-          radius: 1.3,
-          span: 9, // rolls from −span to +span across the trail, then waits off to the side
-          period: period * (1 + 0.13 * i),
-          phase: (phase + i * 0.41) % 1,
-          dir: i % 2 ? -dir : dir,
-        })),
-        envelope: W / 2 + 1,
+        segments: [
+          [
+            ...run(0, 6, (t) => ({ w: W + (w - W) * smooth(t) })).slice(0, -1),
+            ...straight(6, L - 6, 0, { w }).slice(0, -1),
+            ...run(L - 6, L, (t) => ({ w: w + (W - w) * smooth(t) })),
+          ],
+        ],
+        objects: Array.from({ length: count }, (_, i) => {
+          const side = i % 2 ? -dir : dir; // the way this cannon fires (+1: toward +x)
+          return {
+            kind: 'cannonball',
+            z: 18 + i * 14,
+            x: 0,
+            y: 0,
+            radius: 0.8,
+            height: 1.1, // ball centre above the trail
+            cannonX: -side * 5.4, // the cannon stands at the trail edge
+            from: -side * 4.2, // muzzle
+            to: side * 9, // gone into the far side
+            speed: 11,
+            period: period * (1 + 0.13 * i),
+            phase: (phase + i * 0.41) % 1,
+            side,
+          };
+        }),
+        envelope: w / 2 + 0.5,
       };
     },
   },

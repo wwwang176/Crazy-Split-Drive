@@ -61,6 +61,20 @@ test('a reset faces the way the car was driving along the trail', () => {
   expect(d).toBeGreaterThan(Math.PI * 0.8);
 });
 
+test('sliding backwards before leaving the trail does not turn the reset round', () => {
+  const { lvl, sec, a, s } = findCrossing();
+  const pts = sec.routes[a].segments.flat();
+  const tr = createTracker(lvl);
+  const fwd = pts.filter((q) => q.s > s + 10 && q.s < s + 40);
+  const yawAt = (i) => Math.atan2(fwd[Math.min(i + 1, fwd.length - 1)].x - fwd[Math.max(i - 1, 0)].x, fwd[Math.min(i + 1, fwd.length - 1)].z - fwd[Math.max(i - 1, 0)].z);
+  fwd.forEach((q, i) => tr.update(at(q), 0.1, yawAt(i), 8)); // driving forward
+  const ahead = tr.pose().yaw;
+  // then rolls back a few metres (still pointing forward, speed negative) and goes off the edge
+  fwd.slice(-6).reverse().forEach((q, i) => tr.update(at(q), 0.1, yawAt(fwd.length - 1 - i), -2));
+  const d = Math.abs(Math.atan2(Math.sin(tr.pose().yaw - ahead), Math.cos(tr.pose().yaw - ahead)));
+  expect(d).toBeLessThan(0.5);
+});
+
 test('staying on another trail for a while makes it the trail driven', () => {
   const { lvl, sec, a, b, s } = findCrossing();
   const tr = createTracker(lvl);

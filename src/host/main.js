@@ -225,7 +225,7 @@ function frame(t) {
         for (const e of events) if (e === 'grind') onGrind();
         game.level.update(h, game.car);
         game.world.step();
-        game.level.track(game.car.position(), h);
+        game.level.track(game.car.position(), h, game.car.yaw(), game.car.speed());
       });
       game.elapsedMs += dt * 1000;
       checkProgress(now);

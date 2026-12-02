@@ -51,7 +51,7 @@
 
 ## 3. 限制條件
 
-- 部署在使用者自己的伺服器：`<user>@<server-ip>`，SSH port <ssh-port>，金鑰 `<ssh-key>` **[使用者決定：沿用]**
+- 部署在使用者自己的伺服器：連線資訊放在 `deploy/deploy.env`（不進 git） **[使用者決定：沿用]**
 - 主機上已有其他服務，**不可以動到**
 - **這個遊戲用 port 8081** **[使用者決定]**，需要在主機防火牆開放 TCP 8081，並在 Cloudflare 新增 DNS 記錄。這是第一個里程碑的前置條件
 - 玩家用自己的手機瀏覽器（iOS Safari、Android Chrome、LINE 內建瀏覽器）
@@ -362,7 +362,7 @@
 - 程式放在 `/opt/crazy-split-drive`，用 systemd 服務管理。
 - HTTPS：certbot 加上 Cloudflare DNS-01 驗證，與 gussdraw 相同。子網域暫定 `csd.wwwang.tw`。
 - **Port：8081** **[使用者決定]**。網址 `https://csd.wwwang.tw:8081`，QR code 內容是 `https://csd.wwwang.tw:8081/r/<房間代碼>`
-- DNS：Cloudflare 新增 A 記錄 `drive` → `<server-ip>`，DNS only（灰色雲朵，Cloudflare proxy 不支援 8081）
+- DNS：Cloudflare 新增 A 記錄 `csd` → 主機 IP，DNS only（灰色雲朵，Cloudflare proxy 不支援 8081）
 - 部署腳本、Dockerfile、docker-compose 的做法都與 gussdraw 相同。
 - 本機的 `C:\projects\Crazy-Split-Drive` 目前不是 git repo，建議 `git init`。
 

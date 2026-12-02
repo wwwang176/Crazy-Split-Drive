@@ -25,7 +25,7 @@ npm start           # http://localhost:8081/host
 ./scripts/deploy.sh
 ```
 
-本機 build 後傳到主機 `/opt/crazy-split-drive`，systemd 服務 `crazy-split-drive`，port 8081。
+先把 `deploy/deploy.env.example` 複製成 `deploy/deploy.env`（不進 git）填入主機資訊。本機 build 後傳到主機 `/opt/crazy-split-drive`，systemd 服務 `crazy-split-drive`，port 8081。
 如果主機上有 `/etc/letsencrypt/live/csd.wwwang.tw/` 憑證就走 HTTPS，否則走 HTTP。不會動到主機上的其他服務。
 
 ## 現場使用建議

@@ -74,7 +74,7 @@
 
 ### Task 7: 部署
 - [x] `deploy/crazy-split-drive.service`、`scripts/deploy.sh`、Dockerfile、README
-- [ ] 憑證（certbot DNS-01，需 DNS 記錄 `drive`）→ HTTPS（目前先用 HTTP：http://<server-ip>:8081）
+- [x] 憑證（certbot DNS-01，DNS 記錄 `csd`）→ HTTPS：https://csd.wwwang.tw:8081
 
 ## Milestone 2：房間流程完整化
 ### Task 8: 關卡結算／總結算、暫停、重新分配、投影頁重新整理復原、Wake Lock、震動

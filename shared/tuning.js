@@ -34,7 +34,8 @@ export const TUNING = {
   comDrop: 0.45,
   // body lean in turns (spec §16): target angle per m/s² of sideways acceleration, capped
   leanPerAccel: 0.06, // rad per m/s² of sideways acceleration
-  leanMax: 0.26, // rad (≈15°)
+  leanMax: 0.2, // rad (≈11.5°)
   leanStiffness: 200000, // N·m per rad (Rapier's suspension resists roll hard; lower gains barely lean)
   leanDamping: 25000, // N·m per rad/s
+  leanSmooth: 0.15, // s: the target lean follows the turn this smoothly
 };

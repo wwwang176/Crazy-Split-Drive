@@ -174,7 +174,7 @@ export const OBSTACLES = {
     }),
     build({ bars, period, phase, flip }) {
       const w = 12; // bars sweep one half (+0.5 m over the middle) → the other half is a ≥3.7 m lane
-      const L = 12 + bars * 14;
+      const L = 12 + bars * 16;
       return {
         length: L,
         segments: [
@@ -186,7 +186,7 @@ export const OBSTACLES = {
         ],
         objects: Array.from({ length: bars }, (_, i) => ({
           kind: 'sweeper',
-          z: 12 + i * 14,
+          z: 12 + i * 16,
           x: 0,
           y: 0,
           roadW: w,

@@ -73,6 +73,8 @@ export function createCar(R, world, { pos = { x: 0, y: 1, z: 0 }, yaw = 0 } = {}
     dt: dt0,
     steer: 0,
     gripFn: null, // (groundCollider) → friction multiplier (gravel < 1)
+    leanWant: 0, // smoothed target body roll (rad)
+    airTime: 0, // s with no wheel on the ground
     lastOut: { driveForce: 0, brakeForce: 0, events: [] },
 
     speed() {
@@ -96,7 +98,9 @@ export function createCar(R, world, { pos = { x: 0, y: 1, z: 0 }, yaw = 0 } = {}
       }
       vehicle.updateVehicle(dt);
       // body roll (spec §16): the body leans toward the outside of a turn by an angle that grows with
-      // the sideways acceleration (capped); a damped spring torque holds it there, so it never tips over
+      // the sideways acceleration (capped); a damped spring torque holds it there, so it never tips over.
+      // The target is smoothed, and the torque only lets go when the truck is properly airborne: switching
+      // it off whenever an inside wheel lifted made the body bounce between 2° and 10° several times a second.
       if (T.leanPerAccel) {
         const q = body.rotation();
         const fwd = { x: 2 * (q.x * q.z + q.w * q.y), y: 2 * (q.y * q.z - q.w * q.x), z: 1 - 2 * (q.x * q.x + q.y * q.y) };
@@ -104,12 +108,14 @@ export function createCar(R, world, { pos = { x: 0, y: 1, z: 0 }, yaw = 0 } = {}
         const av = body.angvel();
         const rollRate = av.x * fwd.x + av.y * fwd.y + av.z * fwd.z;
         const aLat = speed * av.y; // v · yaw rate
-        const want = Math.max(-T.leanMax, Math.min(T.leanMax, T.leanPerAccel * aLat));
-        const grounded = [0, 1, 2, 3].filter((i) => vehicle.wheelIsInContact(i)).length >= 3;
-        if (grounded) {
-          const k = (T.leanStiffness * (want - roll) - T.leanDamping * rollRate) * dt;
+        const raw = Math.max(-T.leanMax, Math.min(T.leanMax, T.leanPerAccel * aLat));
+        car.leanWant += (raw - car.leanWant) * Math.min(1, dt / T.leanSmooth);
+        const contacts = [0, 1, 2, 3].filter((i) => vehicle.wheelIsInContact(i)).length;
+        car.airTime = contacts === 0 ? car.airTime + dt : 0;
+        if (car.airTime < 0.15) {
+          const k = (T.leanStiffness * (car.leanWant - roll) - T.leanDamping * rollRate) * dt;
           body.applyTorqueImpulse({ x: fwd.x * k, y: fwd.y * k, z: fwd.z * k }, true);
-        }
+        } else car.leanWant = 0;
       }
       car.lastOut = out;
       return out.events;

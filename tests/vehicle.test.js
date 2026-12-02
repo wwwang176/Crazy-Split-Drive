@@ -78,3 +78,22 @@ test('shifting up through the gears reaches 18–26 m/s in 4th', () => {
   expect(car.speed()).toBeLessThan(26);
   expect(car.upY()).toBeGreaterThan(0.9);
 });
+
+// Spec §16: the truck leans into a steady turn smoothly — no bouncing between angles
+test('body lean in a steady turn is steady (no jitter) and does not tip the truck', () => {
+  const world = createWorld(R);
+  world.createCollider(R.ColliderDesc.cuboid(800, 1, 800).setTranslation(0, -1, 0).setFriction(0.9));
+  const car = createCar(R, world, { pos: { x: 0, y: 1, z: 0 } });
+  const rolls = [];
+  for (let k = 0; k < 60 * 12; k++) {
+    car.update(1 / 60, { throttle: car.speed() < 11, brake: false, left: k > 360, right: false, clutch: false }, { up: car.dt.rpm > 6000 && car.dt.gear < 4 ? 1 : 0, down: 0 });
+    world.step();
+    if (k > 60 * 9) {
+      const q = car.body.rotation();
+      rolls.push((Math.asin(2 * (q.x * q.y + q.w * q.z)) * 180) / Math.PI);
+    }
+  }
+  expect(Math.min(...rolls)).toBeGreaterThan(6); // it really leans
+  expect(Math.max(...rolls) - Math.min(...rolls)).toBeLessThan(1); // and holds it
+  expect(car.upY()).toBeGreaterThan(0.9);
+});

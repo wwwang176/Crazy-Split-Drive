@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 3～7 人用手機分工開同一台車、投影幕顯示 3D 隨機關卡的派對遊戲，部署在 `https://drive.wwwang.tw:8081`。
+**Goal:** 3～7 人用手機分工開同一台車、投影幕顯示 3D 隨機關卡的派對遊戲，部署在 `https://csd.wwwang.tw:8081`。
 
 **Architecture:** 沿用 gussdraw：Node（ESM）＋ `ws` 伺服器管理房間、角色、進度並轉送按鈕；投影端瀏覽器用 Rapier 跑物理、Three.js 繪圖；`shared/` 放純函式（角色表、變速箱、關卡產生器），可在 Node 測試。
 
@@ -14,7 +14,7 @@
 
 ## Global Constraints
 
-- Port 8081；正式網址 `https://drive.wwwang.tw:8081`；程式在主機 `/opt/crazy-split-drive`，systemd `crazy-split-drive.service`
+- Port 8081；正式網址 `https://csd.wwwang.tw:8081`；程式在主機 `/opt/crazy-split-drive`，systemd `crazy-split-drive.service`
 - 不可動到主機上的其他服務
 - 人數 3～7；7 人才有離合器；按鈕心跳 250ms、投影端 600ms 沒收到就全部放開
 - 重置：按住 1 秒；伺服器 2 秒內去重；掉落 3 秒後自動重置（歸給「掉下去」）

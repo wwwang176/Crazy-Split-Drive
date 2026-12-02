@@ -360,8 +360,8 @@
 ### 9.8 部署 **[使用者決定：沿用 gussdraw 的方式]**
 
 - 程式放在 `/opt/crazy-split-drive`，用 systemd 服務管理。
-- HTTPS：certbot 加上 Cloudflare DNS-01 驗證，與 gussdraw 相同。子網域暫定 `drive.wwwang.tw`。
-- **Port：8081** **[使用者決定]**。網址 `https://drive.wwwang.tw:8081`，QR code 內容是 `https://drive.wwwang.tw:8081/r/<房間代碼>`
+- HTTPS：certbot 加上 Cloudflare DNS-01 驗證，與 gussdraw 相同。子網域暫定 `csd.wwwang.tw`。
+- **Port：8081** **[使用者決定]**。網址 `https://csd.wwwang.tw:8081`，QR code 內容是 `https://csd.wwwang.tw:8081/r/<房間代碼>`
 - DNS：Cloudflare 新增 A 記錄 `drive` → `<server-ip>`，DNS only（灰色雲朵，Cloudflare proxy 不支援 8081）
 - 部署腳本、Dockerfile、docker-compose 的做法都與 gussdraw 相同。
 - 本機的 `C:\projects\Crazy-Split-Drive` 目前不是 git repo，建議 `git init`。

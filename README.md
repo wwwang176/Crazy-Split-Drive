@@ -2,7 +2,7 @@
 
 朋友聚會用的合作開車派對遊戲：3～7 個人用手機分工開**同一台車**（方向、油門、煞車、手排換檔、導航），投影幕顯示 3D 隨機關卡。
 
-- 正式網址：https://drive.wwwang.tw:8081 （投影頁 `/host`，玩家頁 `/r/<房間代碼>`）
+- 正式網址：https://csd.wwwang.tw:8081 （投影頁 `/host`，玩家頁 `/r/<房間代碼>`）
 - 設計文件：`docs/superpowers/specs/2026-12-02-crazy-split-drive-design.md`
 - 實作計畫：`docs/superpowers/plans/2026-12-02-crazy-split-drive.md`
 
@@ -26,7 +26,7 @@ npm start           # http://localhost:8081/host
 ```
 
 本機 build 後傳到主機 `/opt/crazy-split-drive`，systemd 服務 `crazy-split-drive`，port 8081。
-如果主機上有 `/etc/letsencrypt/live/drive.wwwang.tw/` 憑證就走 HTTPS，否則走 HTTP。不會動到主機上的其他服務。
+如果主機上有 `/etc/letsencrypt/live/csd.wwwang.tw/` 憑證就走 HTTPS，否則走 HTTP。不會動到主機上的其他服務。
 
 ## 現場使用建議
 

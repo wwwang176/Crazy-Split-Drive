@@ -93,6 +93,7 @@ export function createLevelPhysics(R, world, level, opts = {}) {
 
   let time = 0;
   const plazas = level.plazas;
+  const tracker = createTracker(level);
   return {
     level,
     terrain,
@@ -110,6 +111,17 @@ export function createLevelPhysics(R, world, level, opts = {}) {
       const minY = idx.minYWithin(pos.x, pos.z, 14);
       return minY === null || pos.y < minY - 3.5 || pos.y < level.water + 1;
     },
+    /** Follow which trail the car is driving on (call every physics step while running). */
+    track(pos, dt) {
+      const at = this.plazaAt(pos);
+      if (at >= 0) return tracker.onDisc(at);
+      if (!this.isFallen(pos)) tracker.update(pos, dt);
+    },
+    /** Where a reset puts the car: back on the trail it last drove, before any obstacle; else its disc. */
+    resetPose(checkpoint) {
+      return tracker.pose() ?? this.spawn(checkpoint);
+    },
+    trackState: () => tracker.state(),
     time: () => time,
     gripFor: (collider) => (collider && gravel.has(collider.handle) ? GRAVEL_GRIP : 1),
     update(dt, car) {
@@ -118,6 +130,112 @@ export function createLevelPhysics(R, world, level, opts = {}) {
       const speed = car ? Math.abs(car.speed()) : 0;
       for (const o of objects) stepObject(o, time, dt, cp, speed);
     },
+  };
+}
+
+const RESET_BACK = 6; // m behind the last point the car was on
+const SPAN_CLEAR = 8; // m clear of an obstacle when a reset would land in or next to it
+const SWITCH_SECS = 0.5; // grounded this long on another trail before it counts as the trail driven
+
+/**
+ * Tracks the trail the car is on. Sticky: at crossings and where trails overlap it keeps the
+ * route it came in on, and only adopts another one after the car has stayed on it a while.
+ */
+export function createTracker(level) {
+  const routes = [];
+  const grid = new Map();
+  const cell = 8;
+  const key = (i, j) => `${i},${j}`;
+  for (const sec of level.sections) {
+    sec.routes.forEach((r, ri) => {
+      const k = routes.length;
+      const pts = r.segments.flat();
+      routes.push({ id: `${sec.index}:${ri}`, pts, spans: r.spans ?? [], length: pts.at(-1).s });
+      pts.forEach((p, pi) => {
+        const g = key(Math.floor(p.x / cell), Math.floor(p.z / cell));
+        if (!grid.has(g)) grid.set(g, []);
+        grid.get(g).push([k, pi]);
+      });
+    });
+  }
+  // candidate trail points under the car: horizontally within the trail, vertically just above it
+  const under = (pos) => {
+    const best = new Map(); // route → {pi, d}
+    const ci = Math.floor(pos.x / cell);
+    const cj = Math.floor(pos.z / cell);
+    for (let i = ci - 1; i <= ci + 1; i++)
+      for (let j = cj - 1; j <= cj + 1; j++)
+        for (const [k, pi] of grid.get(key(i, j)) ?? []) {
+          const p = routes[k].pts[pi];
+          const d = Math.hypot(p.x - pos.x, p.z - pos.z);
+          const dy = pos.y - p.y;
+          if (d > p.w / 2 + 1 || dy < -1 || dy > 2.5) continue;
+          const cur = best.get(k);
+          if (!cur || d < cur.d) best.set(k, { pi, d });
+        }
+    return best;
+  };
+  let st = { disc: 0 };
+  let pending = null; // {k, t}
+  const pointAt = (r, s) => {
+    const pts = r.pts;
+    let i = 1;
+    while (i < pts.length - 1 && pts[i].s < s) i++;
+    const a = pts[i - 1];
+    const b = pts[i];
+    const t = Math.max(0, Math.min(1, (s - a.s) / ((b.s - a.s) || 1)));
+    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t, h: Math.atan2(b.x - a.x, b.z - a.z) };
+  };
+  return {
+    onDisc(i) {
+      st = { disc: i };
+      pending = null;
+    },
+    update(pos, dt) {
+      const c = under(pos);
+      if (!c.size) return;
+      if (st.route != null) {
+        const mine = c.get(st.route);
+        const s = mine && routes[st.route].pts[mine.pi].s;
+        if (mine && Math.abs(s - st.s) < 15) {
+          if (Math.abs(s - st.s) > 0.5) st.dir = Math.sign(s - st.s);
+          st.s = s;
+          pending = null;
+          return;
+        }
+      }
+      // off the remembered trail: adopt the nearest other one only after staying on it
+      let k = null;
+      let bd = Infinity;
+      for (const [rk, v] of c) if (v.d < bd) [bd, k] = [v.d, rk];
+      const s = routes[k].pts[c.get(k).pi].s;
+      if (st.route == null) {
+        st = { route: k, s, dir: 1 };
+        return;
+      }
+      if (!pending || pending.k !== k) pending = { k, t: 0, s0: s };
+      pending.t += dt;
+      if (pending.t >= SWITCH_SECS) {
+        st = { route: k, s, dir: s >= pending.s0 ? 1 : -1 };
+        pending = null;
+      }
+    },
+    pose() {
+      if (st.route == null) return null;
+      const r = routes[st.route];
+      const dir = st.dir || 1;
+      let s = st.s - dir * RESET_BACK;
+      for (let guard = 0; guard < 8; guard++) {
+        const span = r.spans.find(([a, b]) => s > a - SPAN_CLEAR && s < b + SPAN_CLEAR);
+        if (!span) break;
+        s = dir > 0 ? span[0] - SPAN_CLEAR : span[1] + SPAN_CLEAR;
+      }
+      s = Math.max(0, Math.min(r.length, s));
+      const p = pointAt(r, s);
+      st = { ...st, s };
+      return { pos: { x: p.x, y: p.y + 1.1, z: p.z }, yaw: dir > 0 ? p.h : p.h + Math.PI, route: r.id, s };
+    },
+    state: () => (st.route == null ? { disc: st.disc } : { route: routes[st.route].id, s: st.s, dir: st.dir }),
   };
 }
 

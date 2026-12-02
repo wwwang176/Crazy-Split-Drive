@@ -9,7 +9,7 @@ const DT = 1 / 60;
  * route of each section from disc to disc, wait for timing obstacles, stop on elevators, reset
  * after a fall or when hung up. pick(sectionIndex, nRoutes) → route index.
  */
-export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, trace = null } = {}) {
+export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, trace = null, onReset = null } = {}) {
   const world = createWorld(R);
   const phys = createLevelPhysics(R, world, level);
   const sp = phys.spawn(0);
@@ -34,11 +34,13 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
   let stuck = 0;
   const committed = new Set();
   const restart = () => {
-    const s2 = phys.spawn(checkpoint);
+    const s2 = phys.resetPose(checkpoint);
     car.place(s2.pos, s2.yaw);
     committed.clear();
     stuck = 0;
-    i = Math.max(0, path.findIndex((q) => q.sec === checkpoint));
+    const back = s2.route ? path.findIndex((q) => q.route === s2.route && q.s >= s2.s - 0.01) : -1;
+    i = back >= 0 ? back : Math.max(0, path.findIndex((q) => q.sec === checkpoint));
+    if (onReset) onReset(s2);
   };
   for (let t = 0; t < maxSecs; t += DT) {
     const p = car.position();
@@ -115,6 +117,7 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
     phys.update(DT, car);
     world.step();
     const pos = car.position();
+    phys.track(pos, DT);
     if (trace && Math.round(t * 60) % 30 === 0) trace(`${t.toFixed(1)} i${i}/${path.length} s${sNow.toFixed(0)} ${here.route} pos(${pos.x.toFixed(1)},${pos.y.toFixed(1)},${pos.z.toFixed(1)}) err ${err.toFixed(2)} v ${v.toFixed(1)} tgtV ${target} g${g.gear}`);
     const at = phys.plazaAt(pos);
     if (at === phys.finishIndex) return { ok: true, t: Math.round(t), resets };

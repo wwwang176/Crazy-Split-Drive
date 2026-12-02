@@ -16,6 +16,8 @@ export function buildLevelFor(R, world, scene, seed) {
     isFallen: phys.isFallen,
     gripFor: phys.gripFor,
     update: (dt, car) => phys.update(dt, car),
+    track: (pos, dt) => phys.track(pos, dt),
+    resetPose: (cp) => phys.resetPose(cp),
     syncView: () => view.sync(),
     mapData: toMapData(level),
     dispose: () => view.dispose(),

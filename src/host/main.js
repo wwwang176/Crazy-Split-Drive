@@ -182,7 +182,7 @@ function beginCountdown() {
 
 function doReset(text) {
   if (!game.car || game.finished) return;
-  const sp = game.level.spawn(game.checkpoint);
+  const sp = game.level.resetPose(game.checkpoint);
   game.car.place(sp.pos, sp.yaw);
   game.fallSince = 0;
   gfx.follow(sp.pos, sp.yaw, 0, true);
@@ -225,6 +225,7 @@ function frame(t) {
         for (const e of events) if (e === 'grind') onGrind();
         game.level.update(h, game.car);
         game.world.step();
+        game.level.track(game.car.position(), h);
       });
       game.elapsedMs += dt * 1000;
       checkProgress(now);

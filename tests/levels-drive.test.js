@@ -20,7 +20,7 @@ for (const seed of SEEDS) {
   }
 }
 
-test('seesaw: cross it, reset to the disc, drive it again', () => {
+test('seesaw: cross it, reset back before it, drive it again', () => {
   const lvl = generateLevel(3, { sections: 1, routes: 2, types: ['seesaw'], piecesPerRoute: 1 });
   const saw = lvl.objects.find((o) => o.kind === 'seesaw' && o.route === '0:0');
   const r = driveLevel(R, lvl, () => 0, { resetFrom: { route: '0:0', s: saw.s + saw.len / 2 + 3 } });

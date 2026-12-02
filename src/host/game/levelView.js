@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildTerrain, roadIndex } from '../../../shared/level/generate.js';
+import { buildTerrain, roadIndex, toWorld } from '../../../shared/level/generate.js';
 import { createRng } from '../../../shared/rng.js';
 import { roadSkirt, roadTop } from './roadGeometry.js';
 
@@ -135,32 +135,27 @@ export function createLevelView(scene, level, phys) {
     }
   }
 
-  // ---- plazas: a flat dirt pad with a painted frame and label (no gantry) ----
-  const padMat = new THREE.MeshStandardMaterial({ color: 0xcdb48a, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 });
+  // ---- discs: a small painted circle on a flat dirt apron (no gantry) ----
+  const padMat = new THREE.MeshStandardMaterial({ color: 0xcdb48a, roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
   for (const p of level.plazas) {
-    const pad = add(new THREE.Mesh(new THREE.PlaneGeometry(p.w, p.l), padMat), false, true);
+    const pad = add(new THREE.Mesh(new THREE.CircleGeometry(p.r + 7, 40), padMat), false, true);
     pad.rotation.x = -Math.PI / 2;
-    pad.position.set(p.x, p.y + 0.02, p.z);
+    pad.position.set(p.x, p.y - 0.02, p.z);
     const color = p.kind === 'finish' ? 0xffcc33 : p.kind === 'start' ? 0x4da3ff : 0x4cd480;
-    const lineMat = new THREE.MeshBasicMaterial({ color });
-    const t = 0.7;
-    for (const [w, l, x, z] of [
-      [p.w, t, p.x, p.z - p.l / 2 + t / 2],
-      [p.w, t, p.x, p.z + p.l / 2 - t / 2],
-      [t, p.l, p.x - p.w / 2 + t / 2, p.z],
-      [t, p.l, p.x + p.w / 2 - t / 2, p.z],
-    ]) {
-      const line = add(new THREE.Mesh(new THREE.PlaneGeometry(w, l), lineMat));
-      line.rotation.x = -Math.PI / 2;
-      line.position.set(x, p.y + 0.05, z);
-    }
-    if (p.kind === 'finish') {
-      const strip = add(new THREE.Mesh(new THREE.PlaneGeometry(p.w - 2 * t, 3), new THREE.MeshBasicMaterial({ map: checker() })));
-      strip.rotation.x = -Math.PI / 2;
-      strip.position.set(p.x, p.y + 0.06, p.z - p.l / 2 + t + 1.5);
-    }
-    const label = groundText(p.kind === 'finish' ? '終點' : p.kind === 'start' ? '起點' : `CP ${p.index}`, color);
-    label.position.set(p.x, p.y + 0.07, p.kind === 'start' ? p.z + p.l / 2 - 7 : p.z);
+    const fill = add(
+      new THREE.Mesh(
+        new THREE.CircleGeometry(p.r, 40),
+        p.kind === 'finish' ? new THREE.MeshBasicMaterial({ map: checker() }) : new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35 }),
+      ),
+    );
+    fill.rotation.x = -Math.PI / 2;
+    fill.position.set(p.x, p.y + 0.04, p.z);
+    const ring = add(new THREE.Mesh(new THREE.RingGeometry(p.r - 0.5, p.r, 48), new THREE.MeshBasicMaterial({ color })));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(p.x, p.y + 0.05, p.z);
+    const label = textSprite(p.kind === 'finish' ? '終點' : p.kind === 'start' ? '起點' : `CP ${p.index}`, color);
+    label.scale.set(3.6, 1.35, 1);
+    label.position.set(p.x, p.y + 11, p.z);
     root.add(label);
   }
 
@@ -181,21 +176,22 @@ export function createLevelView(scene, level, phys) {
     if (sh.oy) g.translate(0, sh.oy, 0);
     const mesh = add(new THREE.Mesh(g, mats[o.kind] ?? mats.wall), true, true);
     const d = o.def;
-    if (o.kind === 'wall') mesh.position.set(d.x, d.y, d.z);
+    const yaw = d.yaw ?? 0;
+    const place = (m, lx, y, lz) => {
+      const w = toWorld(d.x, d.z, yaw, lx, lz);
+      m.position.set(w.x, y, w.z);
+      m.rotation.y = yaw;
+      return m;
+    };
+    if (o.kind === 'wall') place(mesh, 0, d.y, 0);
     if (o.kind === 'gate') {
-      for (const sx of [-1, 1]) {
-        const post = add(new THREE.Mesh(new THREE.BoxGeometry(0.6, 8, 0.6), postMat), true);
-        post.position.set(d.x + sx * (d.w / 2 + 0.4), d.y + 4, d.z);
-      }
+      for (const sx of [-1, 1]) place(add(new THREE.Mesh(new THREE.BoxGeometry(0.6, 8, 0.6), postMat), true), sx * (d.w / 2 + 0.4), d.y + 4, 0);
     }
     if (o.kind === 'pendulum') {
-      for (const sx of [-1, 1]) {
-        const post = add(new THREE.Mesh(new THREE.BoxGeometry(0.8, d.pivotH, 0.8), postMat), true);
-        post.position.set(d.x + sx * d.postX, d.y + d.pivotH / 2, d.z);
-      }
-      const beam = add(new THREE.Mesh(new THREE.BoxGeometry(d.postX * 2 + 0.8, 0.6, 0.8), postMat), true);
-      beam.position.set(d.x, d.y + d.pivotH, d.z);
+      for (const sx of [-1, 1]) place(add(new THREE.Mesh(new THREE.BoxGeometry(0.8, d.pivotH, 0.8), postMat), true), sx * d.postX, d.y + d.pivotH / 2, 0);
+      place(add(new THREE.Mesh(new THREE.BoxGeometry(d.postX * 2 + 0.8, 0.6, 0.8), postMat), true), 0, d.y + d.pivotH, 0);
       const arm = add(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, d.arm, 6), postMat), true);
+      arm.rotation.order = 'YXZ';
       o.arm = arm;
     }
     if (o.kind === 'elevator') {
@@ -204,8 +200,8 @@ export function createLevelView(scene, level, phys) {
       root.add(sign);
     }
     if (o.kind === 'seesaw') {
-      const pivot = add(new THREE.Mesh(new THREE.CylinderGeometry(0.5, 1.2, d.y + 1.5, 8), postMat), true);
-      pivot.position.set(d.x, d.y - (d.y + 1.5) / 2, d.z);
+      const pivot = add(new THREE.Mesh(new THREE.CylinderGeometry(0.5, 1.2, 6, 8), postMat), true);
+      pivot.position.set(d.x, d.y - 3.3, d.z);
     }
     if (o.body) mirrors.push({ o, mesh });
   }
@@ -292,9 +288,8 @@ export function createLevelView(scene, level, phys) {
         mesh.quaternion.set(q.x, q.y, q.z, q.w);
         if (o.arm) {
           const d = o.def;
-          const top = new THREE.Vector3(d.x, d.y + d.pivotH, d.z);
-          o.arm.position.set((top.x + p.x) / 2, (top.y + p.y) / 2, d.z);
-          o.arm.rotation.z = o.phi ?? 0;
+          o.arm.position.set((d.x + p.x) / 2, (d.y + d.pivotH + p.y) / 2, (d.z + p.z) / 2);
+          o.arm.rotation.set(0, d.yaw ?? 0, o.phi ?? 0);
         }
       }
     },
@@ -305,24 +300,6 @@ export function createLevelView(scene, level, phys) {
       });
     },
   };
-}
-
-function groundText(text, color) {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 160;
-  const g = c.getContext('2d');
-  g.fillStyle = `#${color.toString(16).padStart(6, '0')}`;
-  g.font = '900 120px sans-serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText(text, 256, 84);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(16, 5), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
-  m.rotation.x = -Math.PI / 2;
-  m.rotation.z = Math.PI; // readable from behind the car (looking toward +z)
-  return m;
 }
 
 function textSprite(text, color, width = 256) {

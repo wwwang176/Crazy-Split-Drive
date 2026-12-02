@@ -122,7 +122,7 @@ test('map goes to the navigator (also on reconnect); car position too', async ()
   h.send({ t: 'host:map', map: { routes: [1, 2] } });
   expect((await nav.wait((m) => m.t === 'map')).map).toEqual({ routes: [1, 2] });
   h.send({ t: 'host:car', x: 3, z: 4, h: 1 });
-  expect(await nav.wait((m) => m.t === 'car')).toEqual({ t: 'car', x: 3, z: 4, h: 1 });
+  expect(await nav.wait((m) => m.t === 'car')).toEqual({ t: 'car', x: 3, z: 4, h: 1, cp: 0 });
   const token = nav.token;
   nav.ws.close();
   const again = client(); await again.open;

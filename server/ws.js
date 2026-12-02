@@ -132,7 +132,7 @@ export function attachWs(server, manager) {
         return;
       }
       if (m.t === MSG.HOST_CAR) {
-        const pos = { t: MSG.CAR, x: +m.x || 0, z: +m.z || 0, h: +m.h || 0 };
+        const pos = { t: MSG.CAR, x: +m.x || 0, z: +m.z || 0, h: +m.h || 0, cp: Number.isInteger(m.cp) ? m.cp : 0 };
         return toPlayers(room, room.navigators(), pos);
       }
       return;

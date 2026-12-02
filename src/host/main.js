@@ -242,7 +242,7 @@ function frame(t) {
     }
     if (game.running && now - game.lastCarSent > 1000 / LIMITS.carPosHz) {
       game.lastCarSent = now;
-      sock.send({ t: MSG.HOST_CAR, x: +p.x.toFixed(1), z: +p.z.toFixed(1), h: +game.car.yaw().toFixed(2) });
+      sock.send({ t: MSG.HOST_CAR, x: +p.x.toFixed(1), z: +p.z.toFixed(1), h: +game.car.yaw().toFixed(2), cp: game.checkpoint });
     }
   }
   if (view?.phase === 'playing') {

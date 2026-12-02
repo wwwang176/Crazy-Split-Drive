@@ -1,130 +1,27 @@
 import { createRng } from '../rng.js';
 import { createNoise } from '../noise.js';
 import { LEVEL } from './config.js';
-import { OBSTACLE_TYPES, buildPiece, minRadius, run, smooth } from './obstacles.js';
+import { OBSTACLE_TYPES, buildPiece, smooth } from './obstacles.js';
 
 const W = LEVEL.roadW;
+const S = LEVEL.sample;
+const DEG = Math.PI / 180;
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const bearing = (from, to) => Math.atan2(to.x - from.x, to.z - from.z);
 
-/**
- * generateLevel(seed) → LevelData (pure, deterministic). Spec §7.
- * {
- *   seed, plazas: [{index, kind:'start'|'cp'|'finish', x, y, z, w, l}],
- *   sections: [{ index, routes: [{ x, pieces:[type], segments:[[{x,y,z,w,steep?,surface?}]], gaps:[], icons:[{type,x,y,z}], envelope }] }],
- *   objects: [{kind, x, y, z, ...}], water, bounds
- * }
- * Coordinates: world, +z is the driving direction.
- */
-export function generateLevel(seed, opts = {}) {
-  const rng = createRng(seed);
-  const nSections = opts.sections ?? rng.int(LEVEL.sections[0], LEVEL.sections[1]);
-  const PL = LEVEL.plazaL;
-  const deck = makeDeck(rng);
-
-  const plazas = [];
-  const sections = [];
-  const objects = [];
-  let y = LEVEL.startY;
-  let z = 0;
-  plazas.push({ index: 0, kind: 'start', x: 0, y, z, w: 0, l: PL });
-
-  for (let s = 0; s < nSections; s++) {
-    const nRoutes = opts.routes ?? rng.pick([2, 3, 3]);
-    const spread = rng.range(...LEVEL.routeSpread[nRoutes]);
-    const offsets = nRoutes === 2 ? [-spread, spread] : [-spread, 0, spread];
-    const yNext = s === nSections - 1 ? y : y + rng.int(-LEVEL.heightStep, LEVEL.heightStep);
-    const dh = yNext - y;
-    // build each route's pieces (local), then pad to the same length
-    const routes = offsets.map((x) => {
-      const count = opts.piecesPerRoute ?? (rng.chance(0.55) ? 2 : 1);
-      const types = opts.types ?? Array.from({ length: count }, () => deck());
-      const pieces = types.map((t) => buildPiece(t, rng, opts.extreme));
-      return { x, types, pieces };
-    });
-    const rampLen = dh === 0 ? 0 : (1.5 * Math.abs(dh)) / LEVEL.rampPeak;
-    for (const r of routes) {
-      r.len = LEVEL.leadIn + r.pieces.reduce((n, p) => n + p.length, 0) + LEVEL.between * (r.pieces.length - 1) + LEVEL.leadOut + rampLen;
-    }
-    const L = Math.ceil(Math.max(...routes.map((r) => r.len)) / 2) * 2;
-    const z0 = z + PL / 2;
-    const z1 = z0 + L;
-    const sec = { index: s, z0, z1, y0: y, y1: yNext, routes: [] };
-
-    for (const r of routes) {
-      const pad = L - r.len;
-      const out = { x: r.x, pieces: r.types, segments: [], breaks: [], icons: [], envelope: W / 2 };
-      const spans = []; // [z0, z1] where the meander must be zero (obstacles, height ramp)
-      let cur = []; // current continuous segment (world points)
-      let lz = z0; // world z cursor
-      const push = (pts, dz, yBase) => {
-        for (const p of pts) {
-          const q = { ...p, x: r.x + p.x, y: yBase + p.y, z: dz + p.z };
-          const last = cur[cur.length - 1];
-          if (last && Math.abs(last.z - q.z) < 1e-6) continue;
-          cur.push(q);
-        }
-      };
-      const flat = (len) => {
-        if (len <= 0) return;
-        push(run(0, len, () => ({})), lz, y);
-        lz += len;
-      };
-      flat(LEVEL.leadIn + pad / 2);
-      r.pieces.forEach((p, i) => {
-        if (i) flat(LEVEL.between);
-        spans.push([lz, lz + p.length]);
-        const tag = PIECE_TAGS[p.type] ?? {};
-        p.segments.forEach((seg, k) => {
-          if (k) {
-            const from = cur[cur.length - 1].z;
-            out.segments.push(cur);
-            cur = [];
-            out.breaks.push({ from, to: lz + seg[0].z, kind: p.platform ? 'platform' : 'gap' });
-          }
-          push(
-            seg.map((q) => ({ ...q, ...tag, ...(p.objects.length ? { env: p.envelope } : {}) })),
-            lz,
-            y,
-          );
-        });
-        for (const o of p.objects) objects.push({ ...o, x: r.x + o.x, y: y + o.y, z: lz + o.z, ...(o.y1 != null ? { y1: y + o.y1 } : {}) });
-        const iz = lz + (p.iconAt ?? p.length / 2);
-        out.icons.push({ type: p.type, x: r.x, y, z: iz });
-        out.envelope = Math.max(out.envelope, p.envelope);
-        lz += p.length;
-      });
-      flat(LEVEL.leadOut + pad / 2);
-      if (rampLen) {
-        spans.push([lz, lz + rampLen]);
-        push(run(0, rampLen, (t) => ({ y: dh * smooth(t) })), lz, y);
-        lz += rampLen;
-      }
-      // float error: snap last point exactly to the plaza edge
-      const last = cur[cur.length - 1];
-      last.z = z1;
-      last.y = yNext;
-      out.segments.push(cur);
-      meander(out, spans, z0, z1, rng);
-      sec.routes.push(out);
-    }
-    sections.push(sec);
-    z = z1 + PL / 2;
-    y = yNext;
-    plazas.push({ index: s + 1, kind: s === nSections - 1 ? 'finish' : 'cp', x: 0, y, z, w: 0, l: PL });
-  }
-
-  // plaza widths cover where the routes start / end on both sides
-  for (const p of plazas) {
-    const touching = sections.filter((s) => s.index === p.index - 1 || s.index === p.index);
-    const span = Math.max(...touching.flatMap((s) => s.routes.map((r) => Math.abs(r.x) + W / 2)));
-    p.w = 2 * (span + LEVEL.plazaMargin);
-  }
-
-  const allY = [...plazas.map((p) => p.y), ...sections.flatMap((s) => s.routes.flatMap((r) => r.segments.flat().map((q) => q.y)))];
-  const water = Math.min(...allY) - 16;
-  const pts = sections.flatMap((s) => s.routes.flatMap((r) => r.segments.flat()));
-  const xs = [...plazas.map((p) => p.w / 2), ...pts.map((q) => Math.abs(q.x) + q.w / 2)];
-  const bounds = { minX: -Math.max(...xs), maxX: Math.max(...xs), minZ: -PL / 2, maxZ: z - PL / 2 + PL };
-  return { seed, plazas, sections, objects, water, bounds, terrainSeed: (seed * 2654435761) >>> 0 };
+/** Piece-local (lx lateral, lz forward) → world for heading h (0 = +z, positive turns toward +x). */
+export function toWorld(px, pz, h, lx, lz) {
+  const c = Math.cos(h);
+  const s = Math.sin(h);
+  return { x: px + lx * c + lz * s, z: pz - lx * s + lz * c };
+}
+/** World → local of a frame at (px, pz) with heading h. */
+export function toLocal(px, pz, h, x, z) {
+  const dx = x - px;
+  const dz = z - pz;
+  const c = Math.cos(h);
+  const s = Math.sin(h);
+  return { lx: dx * c - dz * s, lz: dx * s + dz * c };
 }
 
 // Surface / terrain hints per obstacle: deck = built structure (wood), carve = deep valley underneath.
@@ -136,54 +33,492 @@ const PIECE_TAGS = {
 };
 
 /**
- * Meander a route between its obstacles: lateral wiggle + rolling hills, blended to zero
- * inside spans (obstacles, height ramp) and at both plazas. Scaled down until the
- * radius / grade rules hold.
+ * generateLevel(seed) → LevelData (pure, deterministic, never throws). Spec §7, §12, §13.
+ * plazas: small discs [{index, kind:'start'|'cp'|'finish', x, y, z, r, spawnYaw}]
+ * sections: [{ index, from, to, routes: [{ pieces, segments:[[{x,y,z,w,s,...}]], breaks:[{from,to,kind}], spans, crossings, icons, length }] }]
+ * objects: [{kind, x, y, z, yaw, s, route, ...}]
+ *
+ * Order of construction: (1) lay every route of a section as plain trail (big turns, straights,
+ * homing to the next disc) and settle the crossings; (2) drop obstacles onto straight stretches
+ * that no crossing or other trail touches; (3) heights.
  */
-function meander(route, spans, z0, z1, rng) {
-  const ramp = LEVEL.wanderRamp;
-  const mask = (z) => {
-    let m = Math.min(1, Math.max(0, (z - z0) / ramp), Math.max(0, (z1 - z) / ramp));
-    for (const [a, b] of spans) {
-      if (z >= a - 2 && z <= b + 2) return 0;
-      const d = z < a ? a - 2 - z : z - b - 2;
-      m = Math.min(m, Math.min(1, d / ramp));
-    }
-    return smooth(Math.max(0, m));
-  };
-  const comps = (count, amp, isY) =>
-    Array.from({ length: count }, () => {
-      const lambda = rng.range(...LEVEL.wanderLambda);
-      const a = isY ? rng.range(0.4, 1) * (LEVEL.hillGrade / count) * (lambda / (2 * Math.PI)) : amp / count;
-      return { a, k: (2 * Math.PI) / lambda, ph: rng.range(0, Math.PI * 2) };
-    });
-  const xs = comps(rng.int(1, 2), rng.range(...LEVEL.wanderX), false);
-  const ys = comps(2, 0, true);
-  const f = (cs, z) => cs.reduce((n, c) => n + c.a * Math.sin(c.k * z + c.ph), 0);
-  const base = route.segments.map((seg) => seg.map((q) => ({ ...q })));
-  for (let scale = 1; scale > 0.05; scale *= 0.75) {
-    const segs = base.map((seg) =>
-      seg.map((q) => {
-        const m = mask(q.z) * scale;
-        return m ? { ...q, x: q.x + f(xs, q.z) * m, y: q.y + f(ys, q.z) * m } : q;
-      }),
-    );
-    if (segs.every(okSegment)) {
-      route.segments = segs;
-      return;
-    }
+export function generateLevel(seed, opts = {}) {
+  // a level whose space got boxed in is regenerated from a derived seed (still deterministic)
+  let level = null;
+  for (let variant = 0; variant < 8; variant++) {
+    level = tryLevel(seed, (seed + variant * 1000003) >>> 0, opts);
+    if (level.clean) break;
   }
-  route.segments = base;
+  delete level.clean;
+  return level;
 }
 
-function okSegment(seg) {
+function tryLevel(seed, rngSeed, opts) {
+  const rng = createRng(rngSeed);
+  let clean = true;
+  let nSections = opts.sections ?? rng.int(LEVEL.sections[0], LEVEL.sections[1]);
+  const deck = makeDeck(rng);
+  const plazas = [disc(0, 'start', 0, LEVEL.startY, 0)];
+  const sections = [];
+  const objects = [];
+  let dir = 0;
+  for (let si = 0; si < nSections; si++) {
+    const A = plazas[si];
+    const last = si === nSections - 1;
+    const prevGrid = { adj: pointGrid(sections.slice(-1).flatMap((s) => s.routes)), old: pointGrid(sections.slice(0, -1).flatMap((s) => s.routes)) };
+    let built = null;
+    for (let attempt = 0; attempt < 30 && !built; attempt++) {
+      const d = rng.range(...LEVEL.discDistance);
+      const b = dir + rng.range(-LEVEL.discTurn, LEVEL.discTurn) * DEG;
+      const B = disc(si + 1, last ? 'finish' : 'cp', A.x + Math.sin(b) * d, A.y + (last ? 0 : rng.int(-LEVEL.heightStep, LEVEL.heightStep)), A.z + Math.cos(b) * d);
+      if (plazas.some((pl) => pl !== A && Math.hypot(B.x - pl.x, B.z - pl.z) < 80)) continue;
+      if (nearPrev(prevGrid.adj, B, LEVEL.hubRadius + W) || nearPrev(prevGrid.old, B, LEVEL.hubRadius + W)) continue;
+      const nRoutes = opts.routes ?? rng.pick([2, 3, 3]);
+      const fan = nRoutes === 2 ? [-55, 55] : [-75, 0, 75];
+      const ab = bearing(A, B);
+      // (1) plain trails, one at a time, each retried until it fits the ones already laid
+      const trails = [];
+      for (let ri = 0; ri < nRoutes; ri++) {
+        for (let tries = 0; tries < 12; tries++) {
+          const tr = layTrail(rng, A, B, ab + (fan[ri] + rng.range(-20, 20)) * DEG);
+          if (tr && checkSection([...trails, tr], A, B, prevGrid, plazas, true)) {
+            trails.push(tr);
+            break;
+          }
+        }
+      }
+      if (trails.length < 2) continue;
+      checkSection(trails, A, B, prevGrid, plazas); // record every crossing before furnishing
+      // (2) obstacles on clear straights
+      const routes = trails.map((tr, ri) => {
+        const count = opts.piecesPerRoute ?? (rng.chance(0.55) ? 2 : 1);
+        const wanted = opts.types ?? Array.from({ length: count }, () => deck());
+        return furnish(rng, tr, trails, wanted, opts, `${si}:${ri}`, A);
+      });
+      if (!routes.every(Boolean)) continue;
+      if (!opts.types && routes.reduce((n, r) => n + r.spans.length, 0) === 0) continue;
+      if (!checkSection(routes, A, B, prevGrid, plazas)) continue;
+      // (3) heights
+      for (const r of routes) heights(r, A.y, B.y, rng, [A, B]);
+      if (!routes.every((r) => r.segments.every(gradesOk))) continue;
+      built = { routes, B, dir: b };
+    }
+    if (!built && si >= LEVEL.sections[0] && !opts.sections) {
+      // no room for another section: the last disc becomes the finish
+      nSections = si;
+      A.kind = 'finish';
+      break;
+    }
+    if (!built) {
+      built = fallbackSection(rng, A, dir, last, si, opts, prevGrid, plazas);
+      if (!built.valid) clean = false;
+    }
+    A.spawnYaw = built.routes[0].startH;
+    plazas.push(built.B);
+    dir = built.dir;
+    for (const r of built.routes) {
+      for (const o of r.objects) objects.push(o);
+      delete r.objects;
+      delete r._grid;
+      delete r._pts;
+    }
+    sections.push({ index: si, from: si, to: si + 1, routes: built.routes });
+  }
+  plazas.at(-1).spawnYaw = dir;
+
+  const pts = sections.flatMap((s) => s.routes.flatMap((r) => r.segments.flat()));
+  const allY = [...plazas.map((p) => p.y), ...pts.map((q) => q.y)];
+  const water = Math.min(...allY) - 16;
+  const xs = [...pts.map((q) => q.x), ...plazas.map((p) => p.x)];
+  const zs = [...pts.map((q) => q.z), ...plazas.map((p) => p.z)];
+  const pad = 14;
+  const bounds = { minX: Math.min(...xs) - pad, maxX: Math.max(...xs) + pad, minZ: Math.min(...zs) - pad, maxZ: Math.max(...zs) + pad };
+  return { seed, plazas, sections, objects, water, bounds, terrainSeed: (seed * 2654435761) >>> 0, clean };
+}
+
+function disc(index, kind, x, y, z) {
+  const r = LEVEL.discR;
+  return { index, kind, x, y, z, r, w: r * 2, l: r * 2, spawnYaw: 0 };
+}
+
+/** Turtle that lays a trail in 2 m steps and records its moves so it can be replayed with obstacles. */
+function turtle(x, z, h) {
+  const first = [{ x, z, y: 0, w: W, s: 0 }];
+  const t = { x, z, h, s: 0, segs: [first], cur: first, breaks: [], spans: [], icons: [], objects: [], moves: [], straights: [] };
+  t.step = (nx, nz, extra = {}) => {
+    t.s += Math.hypot(nx - t.x, nz - t.z);
+    t.x = nx;
+    t.z = nz;
+    t.cur.push({ x: nx, z: nz, y: 0, w: W, s: t.s, ...extra });
+  };
+  t.straight = (len, record = false) => {
+    if (len <= 0.01) return;
+    if (record) t.straights.push({ move: t.moves.length, s0: t.s, x: t.x, z: t.z, h: t.h, len });
+    t.moves.push({ k: 'S', len });
+    const n = Math.max(1, Math.ceil(len / S));
+    for (let i = 0; i < n; i++) t.step(t.x + (Math.sin(t.h) * len) / n, t.z + (Math.cos(t.h) * len) / n);
+  };
+  t.arc = (turn, R) => {
+    t.moves.push({ k: 'A', turn, R });
+    const len = Math.abs(turn) * R;
+    const n = Math.max(1, Math.ceil(len / S));
+    const st = len / n;
+    for (let i = 0; i < n; i++) {
+      t.h += turn / n / 2;
+      t.step(t.x + Math.sin(t.h) * st, t.z + Math.cos(t.h) * st);
+      t.h += turn / n / 2;
+    }
+  };
+  t.homeStep = (dh, st) => {
+    t.moves.push({ k: 'H', dh, st });
+    t.h += dh;
+    t.step(t.x + Math.sin(t.h) * st, t.z + Math.cos(t.h) * st);
+  };
+  return t;
+}
+
+/** Plain trail from disc A to disc B: leave, a few big turns with straights, then home in. */
+function layTrail(rng, A, B, startH) {
+  const t = turtle(A.x, A.z, startH);
+  t.straight(LEVEL.leaveDisc);
+  const AB = Math.hypot(B.x - A.x, B.z - A.z);
+  const ux = (B.x - A.x) / AB;
+  const uz = (B.z - A.z) / AB;
+  const n = rng.int(3, 5);
+  for (let i = 0; i < n; i++) {
+    let turn = rng.range(...LEVEL.turnDeg) * DEG * (rng.chance(0.5) ? 1 : -1);
+    const R = rng.range(...LEVEL.turnRadius);
+    const along = (t.x - A.x) * ux + (t.z - A.z) * uz;
+    const lat = -(t.x - A.x) * uz + (t.z - A.z) * ux;
+    // stay in this section's corridor: ahead of A (the last section lies behind it), short of overshooting B
+    if (Math.abs(lat) > LEVEL.corridorHalf || along < 10 || along > AB - 5) {
+      const want = wrap(bearing(t, B) - t.h);
+      turn = Math.sign(want || 1) * Math.max(Math.abs(want), 30 * DEG);
+    }
+    t.arc(turn, R);
+    t.straight(rng.range(...LEVEL.straightLen), true);
+  }
+  if (!homeIn(t, B)) return null;
+  return { moves: t.moves, straights: t.straights, startH, A, segments: t.segs, spans: [], breaks: [], crossings: [], length: t.s };
+}
+
+function homeIn(t, B) {
+  const Rh = LEVEL.homeRadius;
+  for (let i = 0; i < 700; i++) {
+    const d = Math.hypot(B.x - t.x, B.z - t.z);
+    const want = wrap(bearing(t, B) - t.h);
+    if (d < S * 1.2 && Math.abs(want) < 8 * DEG) {
+      t.moves.push({ k: 'E', x: B.x, z: B.z });
+      t.step(B.x, B.z);
+      return true;
+    }
+    t.homeStep(Math.max(-S / Rh, Math.min(S / Rh, want)), Math.min(S, Math.max(0.6, d)));
+  }
+  return false;
+}
+
+/** Re-lay a trail with obstacles dropped onto chosen straights. Returns a full route or null. */
+function furnish(rng, tr, trails, wanted, opts, routeId, A) {
+  const others = trails.filter((o) => o !== tr).flatMap((o) => o.segments.flat());
+  const own = tr.segments.flat();
+  const free = tr.straights.filter((st) => {
+    const s1 = st.s0 + st.len;
+    if (st.s0 < LEVEL.leaveDisc + 8 || s1 > tr.length - LEVEL.approach - 12) return false;
+    return !tr.crossings.some((c) => c > st.s0 - 16 && c < s1 + 16);
+  });
+  const placements = new Map(); // move index → {offset, piece}
+  // asked-for types only (tests / fallback); otherwise anything that fits is a fine substitute
+  const pool = opts.types ? [...wanted] : [...wanted, ...rng.shuffle(OBSTACLE_TYPES)];
+  let need = wanted.length;
+  for (const type of pool) {
+    if (need === 0) break;
+    const cands = rng.shuffle(free.filter((st) => !placements.has(st.move)));
+    for (const st of cands) {
+      const piece = buildPiece(type, rng, opts.extreme);
+      if (piece.length + 12 > st.len) continue;
+      const offset = (st.len - piece.length) / 2;
+      const a = toWorld(st.x, st.z, st.h, 0, offset);
+      const b = toWorld(st.x, st.z, st.h, 0, offset + piece.length);
+      const clear = piece.envelope + W / 2 + 4;
+      const near = (p) => segDist(p.x, p.z, a, b) < clear;
+      if (others.some(near)) continue;
+      const s0 = st.s0 + offset;
+      if (own.some((p) => (p.s < s0 - 20 || p.s > s0 + piece.length + 20) && near(p))) continue;
+      placements.set(st.move, { offset, piece });
+      need--;
+      break;
+    }
+  }
+  if (opts.types && placements.size < wanted.length) return null;
+  // replay
+  const t = turtle(A.x, A.z, tr.startH);
+  tr.moves.forEach((m, i) => {
+    if (m.k === 'S') {
+      const pl = placements.get(i);
+      if (!pl) return t.straight(m.len);
+      t.straight(pl.offset);
+      placePiece(t, pl.piece, routeId);
+      t.straight(m.len - pl.offset - pl.piece.length);
+    } else if (m.k === 'A') t.arc(m.turn, m.R);
+    else if (m.k === 'H') t.homeStep(m.dh, m.st);
+    else if (m.k === 'E') t.step(m.x, m.z);
+  });
+  return { pieces: t.icons.map((ic) => ic.type), segments: t.segs, breaks: t.breaks, spans: t.spans, icons: t.icons, objects: t.objects, length: t.s, crossings: [], id: routeId, startH: tr.startH };
+}
+
+function segDist(x, z, a, b) {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const L2 = dx * dx + dz * dz || 1;
+  const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L2));
+  return Math.hypot(a.x + dx * u - x, a.z + dz * u - z);
+}
+
+/** Guaranteed layout if the search fails: two mirrored bows, one short obstacle each. */
+function fallbackSection(rng, A, dir, last, si, opts, prevGrid, plazas) {
+  // try a few headings and keep the first that stays clear of earlier sections
+  let pick = null;
+  for (const d of [190, 140]) {
+    for (let turn = 0; turn < 360; turn += 20) {
+      const cand = fallbackLayout(rng, A, dir + (turn > 180 ? turn - 360 : turn) * DEG, last, si, opts, d);
+      if (!plazas.some((pl) => pl !== A && Math.hypot(cand.B.x - pl.x, cand.B.z - pl.z) < 80) && checkSection(cand.routes, A, cand.B, prevGrid, plazas)) return { ...cand, valid: true };
+      pick ??= cand;
+    }
+  }
+  return { ...pick, valid: false };
+}
+
+function fallbackLayout(rng, A, dir, last, si, opts, d = 190) {
+  const B = disc(si + 1, last ? 'finish' : 'cp', A.x + Math.sin(dir) * d, A.y, A.z + Math.cos(dir) * d);
+  const routes = [-1, 1].map((side, ri) => {
+    const t = turtle(A.x, A.z, dir + side * 40 * DEG);
+    t.straight(LEVEL.leaveDisc);
+    t.arc(-side * 40 * DEG, 30);
+    t.straight(70, true);
+    homeIn(t, B);
+    const tr = { moves: t.moves, straights: t.straights, startH: dir + side * 40 * DEG, A, segments: t.segs, spans: [], breaks: [], crossings: [], length: t.s };
+    const r = furnish(rng, tr, [], [rng.pick(['timedGate', 'pendulum', 'seesaw'])], { ...opts, types: null }, `${si}:${ri}`, A);
+    heights(r, A.y, B.y, rng, [A, B]);
+    return r;
+  });
+  return { routes, B, dir };
+}
+
+const gkey = (i, j) => (i + 50000) * 100000 + (j + 50000);
+function pointGrid(routes, cell = 16) {
+  const grid = new Map();
+  for (const r of routes)
+    for (const seg of r.segments)
+      for (const p of seg) {
+        const k = gkey(Math.floor(p.x / cell), Math.floor(p.z / cell));
+        if (!grid.has(k)) grid.set(k, []);
+        grid.get(k).push(p);
+      }
+  return { grid, cell };
+}
+
+/** Is p within `reach` + the other trail's own half-width of an earlier trail? (skips points near `shared`) */
+function nearPrev(pg, p, reach, shared = null) {
+  const { grid, cell } = pg;
+  if (!grid.size) return false;
+  const n = Math.ceil((reach + 10) / cell);
+  const ci = Math.floor(p.x / cell);
+  const cj = Math.floor(p.z / cell);
+  for (let i = ci - n; i <= ci + n; i++)
+    for (let j = cj - n; j <= cj + n; j++)
+      for (const q of grid.get(gkey(i, j)) ?? []) {
+        if (shared && Math.hypot(q.x - shared.x, q.z - shared.z) < LEVEL.sharedDiscFree) continue;
+        if (Math.hypot(q.x - p.x, q.z - p.z) < reach + Math.max(q.w / 2, q.env ?? 0)) return true;
+      }
+  return false;
+}
+
+function placePiece(t, piece, routeId) {
+  const [px, pz, h, s0] = [t.x, t.z, t.h, t.s];
+  const tag = PIECE_TAGS[piece.type] ?? {};
+  const env = piece.objects.length ? { env: piece.envelope } : {};
+  piece.segments.forEach((seg, k) => {
+    seg.forEach((q, i) => {
+      const w = toWorld(px, pz, h, q.x, q.z);
+      const extra = { ...q, ...tag, ...env, piece: piece.type };
+      delete extra.x;
+      delete extra.z;
+      if (k > 0 && i === 0) {
+        // a break (jump gap / platform): start a new segment
+        const from = t.s;
+        t.s = s0 + q.z;
+        t.x = w.x;
+        t.z = w.z;
+        t.cur = [{ x: w.x, z: w.z, w: q.w, ...extra, s: t.s }];
+        t.segs.push(t.cur);
+        t.breaks.push({ from, to: t.s, kind: piece.platform ? 'platform' : 'gap' });
+        return;
+      }
+      if (k === 0 && i === 0) {
+        Object.assign(t.cur[t.cur.length - 1], extra, { x: t.x, z: t.z, w: q.w, y: 0 });
+        return;
+      }
+      t.step(w.x, w.z, extra);
+      t.cur[t.cur.length - 1].w = q.w;
+    });
+  });
+  const end = toWorld(px, pz, h, 0, piece.length);
+  t.x = end.x;
+  t.z = end.z;
+  t.h = h;
+  t.spans.push([s0, t.s]);
+  const ic = toWorld(px, pz, h, 0, piece.iconAt ?? piece.length / 2);
+  t.icons.push({ type: piece.type, x: ic.x, z: ic.z, s: s0 + (piece.iconAt ?? piece.length / 2) });
+  for (const o of piece.objects) {
+    const w = toWorld(px, pz, h, o.x, o.z);
+    t.objects.push({ ...o, x: w.x, z: w.z, yaw: h, s: s0 + o.z, route: routeId, ly: o.y });
+  }
+}
+
+/**
+ * Section rules (spec §13): crossings only on plain trail, at ≥ 35°, away from obstacles and the
+ * climb-in to the next disc; no running alongside; never near other sections or other discs.
+ * Records crossing positions (s) on each route so the hills flatten there.
+ */
+function checkSection(routes, A, B, prevGrid, plazas, onlyLast = false) {
+  for (const r of routes) r.crossings = onlyLast ? r.crossings : [];
+  const cell = 10;
+  const key = (i, j) => (i + 50000) * 100000 + (j + 50000);
+  const gridOf = (r) => {
+    if (r._grid) return r._grid;
+    const g = new Map();
+    const pts = r.segments.flat();
+    pts.forEach((p, i) => {
+      const k = key(Math.floor(p.x / cell), Math.floor(p.z / cell));
+      if (!g.has(k)) g.set(k, []);
+      g.get(k).push(i);
+    });
+    r._pts = pts;
+    return (r._grid = g);
+  };
+  const hub = (p) => Math.hypot(p.x - A.x, p.z - A.z) < LEVEL.hubRadius || Math.hypot(p.x - B.x, p.z - B.z) < LEVEL.hubRadius;
+  const half = (p) => Math.max(p.w / 2, p.env ?? 0);
+  const inPiece = (r, s, m) => r.spans.some(([a, b]) => s > a - m && s < b + m);
+  const tangent = (pts, i) => {
+    const a = pts[Math.max(0, i - 2)];
+    const b = pts[Math.min(pts.length - 1, i + 2)];
+    const L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    return [(b.x - a.x) / L, (b.z - a.z) / L];
+  };
+  routes.forEach(gridOf);
+  const pairs = [];
+  for (let a = 0; a < routes.length; a++) for (let b = a; b < routes.length; b++) if (!onlyLast || b === routes.length - 1) pairs.push([a, b]);
+  for (const [ia, ib] of pairs) {
+    const ra = routes[ia];
+    const rb = routes[ib];
+    const clusters = new Map();
+    ra._pts.forEach((p, i) => {
+      if (hub(p)) return;
+      const ci = Math.floor(p.x / cell);
+      const cj = Math.floor(p.z / cell);
+      for (let u = ci - 2; u <= ci + 2; u++) {
+        for (let v = cj - 2; v <= cj + 2; v++) {
+          for (const j of rb._grid.get(key(u, v)) ?? []) {
+            if (ia === ib && j <= i) continue;
+            const q = rb._pts[j];
+            if (ia === ib && Math.abs(q.s - p.s) < 45) continue;
+            if (hub(q)) continue;
+            const d = Math.hypot(q.x - p.x, q.z - p.z);
+            if (d > half(p) + half(q) + LEVEL.crossClear) continue;
+            const k = Math.round(p.s / 30);
+            if (!clusters.has(k)) clusters.set(k, []);
+            clusters.get(k).push([i, j, d]);
+          }
+        }
+      }
+    });
+    for (const list of clusters.values()) {
+      const [i, j] = list.reduce((m, c) => (c[2] < m[2] ? c : m));
+      const p = ra._pts[i];
+      const q = rb._pts[j];
+      const sA = list.map(([x]) => ra._pts[x].s);
+      if (Math.max(...sA) - Math.min(...sA) > 26) return null; // running alongside, not crossing
+      for (const [x, r] of [[p, ra], [q, rb]]) {
+        if (inPiece(r, x.s, 14) || x.env || x.piece) return null;
+        if (x.s < LEVEL.leaveDisc + 10 || x.s > r.length - 12) return null;
+      }
+      const [ax, az] = tangent(ra._pts, i);
+      const [bx, bz] = tangent(rb._pts, j);
+      const angle = Math.acos(Math.min(1, Math.abs(ax * bx + az * bz)));
+      if (angle < LEVEL.crossMinDeg * DEG) return null;
+      ra.crossings.push(p.s);
+      rb.crossings.push(q.s);
+    }
+  }
+  // other sections' routes and other discs stay clear; no looping back through a disc mid-route
+  const fresh = onlyLast ? [routes.at(-1)] : routes;
+  for (const r of fresh) {
+    const L = r._pts.at(-1).s;
+    for (const p of r._pts) {
+      if (p.s > LEVEL.hubRadius + 15 && Math.hypot(p.x - A.x, p.z - A.z) < LEVEL.hubRadius + 6) return null;
+      if (p.s < L - LEVEL.hubRadius - 15 && Math.hypot(p.x - B.x, p.z - B.z) < LEVEL.hubRadius + 6) return null;
+      for (const pl of plazas) {
+        if (pl === A) continue;
+        if (Math.hypot(p.x - pl.x, p.z - pl.z) < LEVEL.hubRadius) return null;
+      }
+      const reach = half(p) + LEVEL.sectionClear;
+      if (nearPrev(prevGrid.old, p, reach)) return null;
+      if (Math.hypot(p.x - A.x, p.z - A.z) < LEVEL.sharedDiscFree) continue;
+      if (nearPrev(prevGrid.adj, p, reach, A)) return null;
+    }
+  }
+  return true;
+}
+
+/**
+ * Heights: disc height y0, climbing to y1 over the last `approach` metres; piece shapes on top;
+ * gentle rolling hills elsewhere, flattened around obstacles, crossings and both discs.
+ */
+function heights(route, y0, y1, rng, discs = []) {
+  const L = route.length;
+  const ap = LEVEL.approach;
+  const ramp = LEVEL.wanderRamp;
+  const zero = [...route.spans.map(([a, b]) => [a - 2, b + 2]), ...route.crossings.map((s) => [s - 12, s + 12]), [-1e9, LEVEL.hubRadius + 10], [L - Math.max(ap, LEVEL.hubRadius + 10) - 8, 1e9]];
+  const nearDisc = (q) => discs.some((d) => Math.hypot(q.x - d.x, q.z - d.z) < LEVEL.sharedDiscFree + 6);
+  const mask = (s, q) => {
+    if (q && nearDisc(q)) return 0; // everything around a disc sits at disc height (trails of two sections meet there)
+    let m = 1;
+    for (const [a, b] of zero) {
+      if (s >= a && s <= b) return 0;
+      m = Math.min(m, (s < a ? a - s : s - b) / ramp);
+    }
+    return smooth(Math.min(1, m));
+  };
+  const comps = Array.from({ length: 2 }, () => {
+    const lambda = rng.range(...LEVEL.wanderLambda);
+    return { a: rng.range(0.4, 1) * (LEVEL.hillGrade / 2) * (lambda / (2 * Math.PI)), k: (2 * Math.PI) / lambda, ph: rng.range(0, Math.PI * 2) };
+  });
+  const hill = (s) => comps.reduce((n, c) => n + c.a * Math.sin(c.k * s + c.ph), 0);
+  const base = (s) => y0 + (y1 - y0) * smooth(Math.max(0, Math.min(1, (s - (L - ap)) / ap)));
+  const orig = route.segments.map((seg) => seg.map((q) => ({ ...q })));
+  for (let scale = 1; scale > 0.01; scale *= 0.7) {
+    route.segments = orig.map((seg) => seg.map((q) => ({ ...q, y: base(q.s) + q.y + hill(q.s) * mask(q.s, q) * scale })));
+    if (route.segments.every(gradesOk)) break;
+  }
+  if (!route.segments.every(gradesOk)) route.segments = orig.map((seg) => seg.map((q) => ({ ...q, y: base(q.s) + q.y })));
+  const last = route.segments.at(-1).at(-1);
+  last.y = y1;
+  route.segments[0][0].y = y0;
+  for (const o of route.objects) {
+    o.y = base(o.s) + o.ly;
+    if (o.y1 != null) o.y1 = base(o.s) + o.y1;
+  }
+  for (const ic of route.icons) ic.y = base(ic.s);
+}
+
+function gradesOk(seg) {
   for (let i = 1; i < seg.length; i++) {
     const [p, q] = [seg[i], seg[i - 1]];
-    const run = Math.hypot(p.x - q.x, p.z - q.z);
+    const run = Math.hypot(p.x - q.x, p.z - q.z) || 1;
     const max = p.steep || q.steep ? LEVEL.steepMax : LEVEL.gradeMax;
-    if (Math.abs(p.y - q.y) / run > max * 0.95) return false;
+    if (Math.abs(p.y - q.y) / run > max * 0.97) return false;
   }
-  return minRadius(seg) >= LEVEL.minRadius + 1;
+  return true;
 }
 
 /** Deal obstacle types so a level shows variety before repeating. */
@@ -212,13 +547,15 @@ export function roadIndex(level, cell = 12) {
   };
   for (const p of allRoadPoints(level)) add(p);
   for (const pl of level.plazas) {
-    for (let x = -pl.w / 2; x <= pl.w / 2; x += 4) for (let dz = -pl.l / 2; dz <= pl.l / 2; dz += 4) add({ x: pl.x + x, y: pl.y, z: pl.z + dz, w: 8 });
+    add({ x: pl.x, y: pl.y, z: pl.z, w: pl.r * 2 });
+    for (let a = 0; a < 6; a++) add({ x: pl.x + Math.sin(a) * pl.r, y: pl.y, z: pl.z + Math.cos(a) * pl.r, w: 2 });
   }
   for (const o of level.objects) {
     if (o.kind === 'elevator' || o.kind === 'seesaw') {
       for (let dz = -o.len / 2; dz <= o.len / 2; dz += 2) {
-        add({ x: o.x, y: o.y, z: o.z + dz, w: o.w, platform: true });
-        if (o.kind === 'elevator') add({ x: o.x, y: o.y1, z: o.z + dz, w: o.w, platform: true });
+        const w = toWorld(o.x, o.z, o.yaw ?? 0, 0, dz);
+        add({ x: w.x, y: o.y, z: w.z, w: o.w, platform: true });
+        if (o.kind === 'elevator') add({ x: w.x, y: o.y1, z: w.z, w: o.w, platform: true });
       }
     }
   }
@@ -354,12 +691,10 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
       // the ridge follows the nearest trail only (a max over all would spill a crest onto a descending trail)
       if (nearest) emb = nearest.y - 0.12 - Math.max(0, nearest.d - (nearest.sg.w / 2 + 0.3)) * L.ridgeSlope;
       for (const p of level.plazas) {
-        const dx = Math.max(0, Math.abs(x - p.x) - p.w / 2);
-        const dz = Math.max(0, Math.abs(z - p.z) - p.l / 2);
-        const d = Math.hypot(dx, dz);
+        const d = Math.max(0, Math.hypot(x - p.x, z - p.z) - p.r - L.apron);
         if (d > R) continue;
         h = Math.min(h, p.y - L.terrainBelow + Math.max(0, d - 20) * 0.9);
-        emb = Math.max(emb, p.y - 0.12 - d * L.plazaSlope);
+        emb = Math.max(emb, p.y - 0.05 - d * L.plazaSlope);
       }
       let v = Math.min(Math.max(h, emb), cut);
       // never carve away the ground right under a normal trail (bridge abutments)
@@ -384,17 +719,18 @@ function sampleGrid(hs, cols, rows, minX, minZ, cs, x, z) {
   return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
 }
 
-/** Compact map for the navigator phone (spec §7.5). */
+/** Compact map for the navigator phone (spec §7.5, §13). */
 export function toMapData(level) {
-  const dec = (seg) => seg.filter((_, i) => i % 3 === 0 || i === seg.length - 1).map((p) => [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10]);
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const dec = (seg) => seg.filter((_, i) => i % 2 === 0 || i === seg.length - 1).map((p) => [r1(p.x), r1(p.z)]);
   return {
     bounds: level.bounds,
-    plazas: level.plazas.map(({ index, kind, x, z, w, l }) => ({ index, kind, x, z, w, l })),
+    plazas: level.plazas.map(({ index, kind, x, z, r }) => ({ index, kind, x, z, r })),
     routes: level.sections.flatMap((s) =>
       s.routes.map((r) => ({
         width: W,
         segments: r.segments.map(dec),
-        icons: r.icons.map(({ type, x, z }) => ({ type, x, z: Math.round(z) })),
+        icons: r.icons.map(({ type, x, z }) => ({ type, x: r1(x), z: r1(z) })),
       })),
     ),
   };

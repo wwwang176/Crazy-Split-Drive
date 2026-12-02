@@ -10,6 +10,23 @@ export const LEVEL = {
   hillGrade: 0.1, // slope budget for the up/down rolling between obstacles
   wanderRamp: 14, // m to blend meander in/out around obstacles and plazas
   sections: [3, 4],
+  // §13 tangled routes between small discs
+  discR: 3.5,
+  apron: 8, // flat dirt around a disc so a team can swing round to any trail
+  discDistance: [160, 230],
+  discTurn: 55, // ± degrees the next disc's bearing drifts
+  leaveDisc: 14,
+  turnDeg: [40, 200],
+  turnRadius: [16, 45],
+  corridorHalf: 70,
+  homeRadius: 18,
+  straightLen: [25, 115], // straights between turns (obstacles are dropped onto these)
+  approach: 60,
+  hubRadius: 32, // around a disc routes may overlap freely
+  crossClear: 1,
+  crossMinDeg: 30,
+  sectionClear: 4,
+  sharedDiscFree: 60, // near the disc two sections share, their trails may meet
   leadIn: 30, // meandering trail after a plaza
   between: 40, // meandering trail between two obstacles
   leadOut: 30,
@@ -20,7 +37,7 @@ export const LEVEL = {
   maxGap: 10,
   routeClearance: 8, // m between the edges of neighbouring routes (room for both ridges)
   startY: 30,
-  heightStep: 6, // ± per section
+  heightStep: 0, // discs share one height so trails can cross anywhere (variety comes from hills and obstacles)
   rampPeak: 0.12, // peak grade of height-change ramps
   terrainBelow: 7, // valley floor depth beside the ridge
   terrainCell: 2,

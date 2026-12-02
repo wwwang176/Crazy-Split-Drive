@@ -1,79 +1,89 @@
 import { createCar, createWorld } from '../../src/host/game/vehicle.js';
 import { createLevelPhysics } from '../../src/host/game/levelPhysics.js';
-
+import { toLocal, toWorld } from '../../shared/level/generate.js';
 
 const DT = 1 / 60;
 
 /**
- * Drive a whole level from spawn(0) like a team would: leave the plaza toward the chosen
- * route, follow it, wait for timing obstacles, stop on elevators. pick(sectionIndex, nRoutes) → route index.
+ * Drive a whole level like a team would, using the players' binary buttons: follow the chosen
+ * route of each section from disc to disc, wait for timing obstacles, stop on elevators, reset
+ * after a fall or when hung up. pick(sectionIndex, nRoutes) → route index.
  */
-export function driveLevel(R, level, pick, { maxSecs = 400, resetFrom = null, trace = null } = {}) {
+export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, trace = null } = {}) {
   const world = createWorld(R);
   const phys = createLevelPhysics(R, world, level);
   const sp = phys.spawn(0);
   const car = createCar(R, world, sp);
   car.gripFn = phys.gripFor;
-  const choice = level.sections.map((s) => s.routes[pick(s.index, s.routes.length)]);
+  // one long path: every point remembers its section, route id and distance along that route
   const path = [];
-  level.sections.forEach((s, k) => {
-    const pl = level.plazas[k];
-    const r = choice[k];
-    const exit = pl.z + pl.l / 2;
-    if (k) path.push({ x: choice[k - 1].x, z: pl.z - pl.l / 2 + 6, plaza: true });
-    path.push({ x: pl.x, z: pl.z - 4, plaza: true }, { x: r.x, z: exit - 9, plaza: true }, { x: r.x, z: exit - 3, plaza: true });
-    for (const q of r.segments.flat()) path.push(q);
+  const ids = [];
+  level.sections.forEach((s) => {
+    const ri = pick(s.index, s.routes.length);
+    const r = s.routes[ri];
+    ids.push(`${s.index}:${ri}`);
+    for (const q of r.segments.flat()) path.push({ ...q, sec: s.index, route: `${s.index}:${ri}` });
   });
-  const fin = level.plazas.at(-1);
-  path.push({ x: choice.at(-1).x, z: fin.z - fin.l / 2 + 6, plaza: true }, { x: fin.x, z: fin.z, plaza: true });
-  const onRoute = (o) => choice.some((r) => Math.abs(o.def.x - r.x) < 1) && level.sections.some((s, k) => o.def.z > s.z0 && o.def.z < s.z1 && Math.abs(choice[k].x - o.def.x) < 1);
-  const objs = (k) => phys.objects.filter((o) => o.kind === k && onRoute(o));
-  const gaps = choice.flatMap((r) => r.breaks.filter((b) => b.kind === 'gap'));
+  const mine = (o) => ids.includes(o.def.route);
+  const objs = (k) => phys.objects.filter((o) => o.kind === k && mine(o));
   const [elevators, gates, sweepers, pendulums] = ['elevator', 'gate', 'sweeper', 'pendulum'].map(objs);
+  const gaps = level.sections.flatMap((s, k) => s.routes[pick(k, s.routes.length)].breaks.filter((b) => b.kind === 'gap').map((b) => ({ ...b, route: ids[k] })));
   let i = 0;
   let checkpoint = 0;
   let resets = 0;
-  const committed = new Set();
   let stuck = 0;
+  const committed = new Set();
+  const restart = () => {
+    const s2 = phys.spawn(checkpoint);
+    car.place(s2.pos, s2.yaw);
+    committed.clear();
+    stuck = 0;
+    i = Math.max(0, path.findIndex((q) => q.sec === checkpoint));
+  };
   for (let t = 0; t < maxSecs; t += DT) {
     const p = car.position();
-    // advance along the path: nearest of the next few points
     let best = i;
     for (let k = i; k < Math.min(path.length, i + 25); k++) {
       if (Math.hypot(path[k].x - p.x, path[k].z - p.z) < Math.hypot(path[best].x - p.x, path[best].z - p.z)) best = k;
     }
     i = best;
+    const here = path[i];
+    const look = (here.w ?? 8) < 6 ? 5 : 8;
     let j = i;
     let acc = 0;
-    const look = (path[i].w ?? 8) < 6 ? 5 : 8;
     while (j < path.length - 1 && acc < look) {
       acc += Math.hypot(path[j + 1].x - path[j].x, path[j + 1].z - path[j].z);
       j++;
     }
-    const tgt = { ...path[j] };
-    for (const o of sweepers) if (tgt.z > o.def.z - 12 && tgt.z < o.def.z + 4) tgt.x = o.def.x - o.def.side * 4;
+    let tgt = { x: path[j].x, z: path[j].z };
+    const sNow = here.s;
+    const onMine = (o) => o.def.route === here.route;
+    for (const o of sweepers) {
+      if (!onMine(o) || path[j].route !== here.route || path[j].s < o.def.s - 12 || path[j].s > o.def.s + 4) continue;
+      const lp = toLocal(o.def.x, o.def.z, o.def.yaw, tgt.x, tgt.z);
+      tgt = toWorld(o.def.x, o.def.z, o.def.yaw, -o.def.side * 4, lp.lz);
+    }
     let err = Math.atan2(tgt.x - p.x, tgt.z - p.z) - car.yaw();
     err = Math.atan2(Math.sin(err), Math.cos(err));
     const c = { left: err > 0.03, right: err < -0.03, throttle: false, brake: false, clutch: false };
-    let target = path[i].plaza || Math.abs(err) > 0.5 || (path[i].w ?? 8) < 6 ? 5 : 8;
-    for (const g of gaps) if (p.z > g.from - 45 && p.z < g.to) target = 15;
+    let target = Math.abs(err) > 0.5 || (here.w ?? 8) < 6 ? 5 : sNow < 20 ? 6 : 8;
+    if (Math.abs(err) > 1 && sNow < 16) target = 2.5; // swing round on the disc apron at full lock
+    for (const g of gaps) if (g.route === here.route && sNow > g.from - 45 && sNow < g.to) target = 15;
     for (const e of elevators) {
       const d = e.def;
-      if (Math.abs(p.x - d.x) < 6 && p.z > d.z - d.len / 2 - 15 && p.z < d.z + d.len / 2 && e.state !== 'up') target = p.z > d.z - 2 ? 0 : 3;
+      if (onMine(e) && sNow > d.s - d.len / 2 - 15 && sNow < d.s + d.len / 2 && e.state !== 'up') target = sNow > d.s - 2 ? 0 : 3;
     }
-    // timing obstacles: wait in front, and once the way is clear commit (don't stop again)
     for (const g of gates) {
-      if (Math.abs(p.x - g.def.x) > 6 || p.z < g.def.z - 14 || p.z > g.def.z - 3 || committed.has(g)) continue;
+      const d = g.def;
+      if (!onMine(g) || sNow < d.s - 14 || sNow > d.s - 3 || committed.has(g)) continue;
       if (g.lift >= 4) committed.add(g);
       else target = 0;
     }
-    // pendulum: roll up and predict whether the ball is clear while the car crosses its arc
     for (const o of pendulums) {
       const d = o.def;
-      if (Math.abs(p.x - d.x) > 6 || p.z < d.z - 22 || p.z > d.z + 4 || committed.has(o)) continue;
+      if (!onMine(o) || sNow < d.s - 22 || sNow > d.s + 4 || committed.has(o)) continue;
       const v0 = Math.max(0, car.speed());
       const tAt = (dist) => {
-        // accelerate at ~4 m/s² up to 8 m/s
         if (dist <= 0) return 0;
         const tCap = Math.max(0, (8 - v0) / 4);
         const dCap = v0 * tCap + 2 * tCap * tCap;
@@ -81,8 +91,8 @@ export function driveLevel(R, level, pick, { maxSecs = 400, resetFrom = null, tr
         return tCap + (dist - dCap) / 8;
       };
       const t0 = phys.time();
-      const enter = tAt(d.z - d.radius - 2.3 - p.z);
-      const exit = tAt(d.z + d.radius + 2.3 - p.z);
+      const enter = tAt(d.s - d.radius - 2.3 - sNow);
+      const exit = tAt(d.s + d.radius + 2.3 - sNow);
       let clear = true;
       for (let k = 0; k <= 12; k++) {
         const tt = t0 + Math.max(0, enter) + ((exit - Math.max(0, enter)) * k) / 12;
@@ -90,7 +100,7 @@ export function driveLevel(R, level, pick, { maxSecs = 400, resetFrom = null, tr
         if (Math.abs(d.arm * Math.sin(phi)) < d.radius + 1.3) clear = false;
       }
       if (clear && enter < 2.5) committed.add(o);
-      else if (!clear) target = p.z > d.z - 9 ? 0 : 4;
+      else if (!clear) target = sNow > d.s - 9 ? 0 : 4;
     }
     const v = car.speed();
     if (v < target - 0.5) c.throttle = true;
@@ -105,29 +115,21 @@ export function driveLevel(R, level, pick, { maxSecs = 400, resetFrom = null, tr
     phys.update(DT, car);
     world.step();
     const pos = car.position();
-    if (trace && Math.round(t * 60) % 30 === 0) trace(`${t.toFixed(1)} i${i}/${path.length} tgt(${tgt.x.toFixed(0)},${tgt.z.toFixed(0)}) pos(${pos.x.toFixed(1)},${pos.y.toFixed(1)},${pos.z.toFixed(1)}) yaw ${car.yaw().toFixed(2)} err ${err.toFixed(2)} v ${v.toFixed(1)} tgtV ${target} g${g.gear} ${c.throttle ? 'T' : ''}${c.brake ? 'B' : ''}${c.left ? 'L' : ''}${c.right ? 'R' : ''}`);
+    if (trace && Math.round(t * 60) % 30 === 0) trace(`${t.toFixed(1)} i${i}/${path.length} s${sNow.toFixed(0)} ${here.route} pos(${pos.x.toFixed(1)},${pos.y.toFixed(1)},${pos.z.toFixed(1)}) err ${err.toFixed(2)} v ${v.toFixed(1)} tgtV ${target} g${g.gear}`);
     const at = phys.plazaAt(pos);
     if (at === phys.finishIndex) return { ok: true, t: Math.round(t), resets };
-    if (at > checkpoint) checkpoint = at;
-    if (resetFrom && at === -1 && pos.z > resetFrom.z && !resetFrom.done) {
-      // simulate a team reset after crossing a given point (e.g. the seesaw), then drive it again
+    if (at > checkpoint && at === checkpoint + 1) checkpoint = at;
+    if (resetFrom && !resetFrom.done && here.route === resetFrom.route && sNow > resetFrom.s) {
       resetFrom.done = true;
-      const s2 = phys.spawn(checkpoint);
-      car.place(s2.pos, s2.yaw);
-      i = Math.max(0, path.findIndex((q) => q.z >= s2.pos.z - 2) - 1);
-      committed.clear();
       resets++;
+      restart();
+      continue;
     }
-    // a team presses reset when the car is hung up (e.g. a wheel off a narrow bridge)
     stuck = c.throttle && Math.abs(car.speed()) < 0.3 ? stuck + DT : 0;
     if (phys.isFallen(pos) || stuck > 6) {
-      stuck = 0;
-      if (++resets > 3) return { ok: false, why: 'fell', x: Math.round(pos.x), z: Math.round(pos.z), t: Math.round(t), resets };
-      const s2 = phys.spawn(checkpoint);
-      car.place(s2.pos, s2.yaw);
-      committed.clear();
-      i = Math.max(0, path.findIndex((q) => q.z >= s2.pos.z - 2) - 1);
+      if (++resets > 3) return { ok: false, why: stuck > 6 ? 'stuck' : 'fell', x: Math.round(pos.x), z: Math.round(pos.z), route: here.route, s: Math.round(sNow), t: Math.round(t), resets };
+      restart();
     }
   }
-  return { ok: false, why: 'timeout', z: Math.round(car.position().z), resets };
+  return { ok: false, why: 'timeout', route: path[i].route, s: Math.round(path[i].s), resets };
 }

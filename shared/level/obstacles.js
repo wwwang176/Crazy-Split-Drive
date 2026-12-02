@@ -132,14 +132,14 @@ export const OBSTACLES = {
     build({ height: H, peak }) {
       const up = (1.5 * H) / peak;
       const top = 10;
-      const down = (1.5 * H) / 0.13;
+      const down = (1.5 * H) / 0.22;
       return {
         length: up + top + down,
         segments: [
           [
             ...run(0, up, (t) => ({ y: H * smooth(t), steep: true })).slice(0, -1),
             ...straight(up, up + top, H).slice(0, -1),
-            ...run(up + top, up + top + down, (t) => ({ y: H * (1 - smooth(t)) })),
+            ...run(up + top, up + top + down, (t) => ({ y: H * (1 - smooth(t)), steep: true })),
           ],
         ],
         objects: [],
@@ -207,12 +207,12 @@ export const OBSTACLES = {
       const z1 = lead;
       const z2 = lead + plat;
       const top = 10;
-      const down = (1.5 * H) / 0.12;
+      const down = (1.5 * H) / 0.22;
       return {
         length: z2 + top + down,
         segments: [
           straight(0, z1),
-          [...straight(z2, z2 + top, H).slice(0, -1), ...run(z2 + top, z2 + top + down, (t) => ({ y: H * (1 - smooth(t)) }))],
+          [...straight(z2, z2 + top, H).slice(0, -1), ...run(z2 + top, z2 + top + down, (t) => ({ y: H * (1 - smooth(t)), steep: true }))],
         ],
         objects: [
           { kind: 'elevator', z: (z1 + z2) / 2, x: 0, y: 0, y1: H, len: plat, w: W + 1 },

@@ -13,7 +13,7 @@ for (const type of OBSTACLE_TYPES) {
     test(`autopilot clears ${type} (${extreme}) from the start plaza`, () => {
       const lvl = generateLevel(11, { sections: 1, routes: 2, types: [type], extreme, piecesPerRoute: 1 });
       for (const route of [0, 1]) {
-        const r = driveLevel(R, lvl, () => route, { maxSecs: 150 });
+        const r = driveLevel(R, lvl, () => route, { maxSecs: 300 });
         expect({ type, extreme, route, ...r }).toMatchObject({ ok: true });
         expect(r.resets).toBeLessThanOrEqual(1);
       }

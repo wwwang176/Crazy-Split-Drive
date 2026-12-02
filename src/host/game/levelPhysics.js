@@ -1,4 +1,4 @@
-import { buildTerrain, roadIndex } from '../../../shared/level/generate.js';
+import { buildTerrain, roadIndex, toLocal, toWorld } from '../../../shared/level/generate.js';
 import { roadCollider, roadTop } from './roadGeometry.js';
 
 const GRAVEL_GRIP = 0.4;
@@ -33,9 +33,8 @@ export function createLevelPhysics(R, world, level, opts = {}) {
       }
     }
   }
-  for (const p of level.plazas) {
-    world.createCollider(R.ColliderDesc.cuboid(p.w / 2, 1, p.l / 2).setTranslation(p.x, p.y - 1, p.z).setFriction(0.9));
-  }
+  // discs + aprons are flat terrain (no collider of their own: no curb at the edge)
+
 
   // terrain: Rapier heightfield is column-major with rows along z and cols along x
   const terrain = opts.terrain ?? buildTerrain(level);
@@ -53,34 +52,40 @@ export function createLevelPhysics(R, world, level, opts = {}) {
   }
 
   const objects = [];
-  const kin = (x, y, z) => world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(x, y, z));
+  // obstacle frames: local x = across the trail, local z = along it; yaw from the trail heading
+  const kin = (d, lx, ly, lz) => {
+    const w = toWorld(d.x, d.z, d.yaw ?? 0, lx, lz);
+    return world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(w.x, d.y + ly, w.z).setRotation(yawQ(d.yaw ?? 0)));
+  };
+  const fixedBox = (d, hx, hy, hz, lx, y, lz) => {
+    const w = toWorld(d.x, d.z, d.yaw ?? 0, lx, lz);
+    world.createCollider(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(w.x, y, w.z).setRotation(yawQ(d.yaw ?? 0)));
+  };
   for (const def of level.objects) {
     if (def.kind === 'gate') {
       const hy = 1.6;
-      const body = kin(def.x, def.y + hy, def.z);
+      const body = kin(def, 0, hy, 0);
       world.createCollider(R.ColliderDesc.cuboid(def.w / 2, hy, 0.5), body);
       objects.push({ kind: 'gate', def, body, shape: { type: 'box', hx: def.w / 2, hy, hz: 0.5 }, lift: 0 });
     } else if (def.kind === 'sweeper') {
-      const body = kin(def.x, def.y + 0.75, def.z);
+      const body = kin(def, 0, 0.75, 0);
       world.createCollider(R.ColliderDesc.cuboid(1.75, 0.75, 0.45), body);
       objects.push({ kind: 'sweeper', def, body, shape: { type: 'box', hx: 1.75, hy: 0.75, hz: 0.45 } });
     } else if (def.kind === 'pendulum') {
-      const body = kin(def.x, def.y + def.pivotH - def.arm, def.z);
+      const body = kin(def, 0, def.pivotH - def.arm, 0);
       world.createCollider(R.ColliderDesc.ball(def.radius).setRestitution(0.3), body);
-      for (const s of [-1, 1]) {
-        world.createCollider(R.ColliderDesc.cuboid(0.4, def.pivotH / 2, 0.4).setTranslation(def.x + s * def.postX, def.y + def.pivotH / 2, def.z));
-      }
+      for (const s of [-1, 1]) fixedBox(def, 0.4, def.pivotH / 2, 0.4, s * def.postX, def.y + def.pivotH / 2, 0);
       objects.push({ kind: 'pendulum', def, body, shape: { type: 'ball', r: def.radius } });
     } else if (def.kind === 'elevator') {
-      const body = kin(def.x, def.y - 0.5, def.z);
+      const body = kin(def, 0, -0.5, 0);
       world.createCollider(R.ColliderDesc.cuboid(def.w / 2, 0.5, def.len / 2).setFriction(0.9), body);
       objects.push({ kind: 'elevator', def, body, shape: { type: 'box', hx: def.w / 2, hy: 0.5, hz: def.len / 2 }, state: 'down', top: def.y, still: 0, away: 0 });
     } else if (def.kind === 'wall') {
-      world.createCollider(R.ColliderDesc.cuboid(def.hx, def.hy, def.hz).setTranslation(def.x, def.y, def.z));
+      fixedBox(def, def.hx, def.hy, def.hz, 0, def.y, 0);
       objects.push({ kind: 'wall', def, body: null, shape: { type: 'box', hx: def.hx, hy: def.hy, hz: def.hz } });
     } else if (def.kind === 'seesaw') {
-      const body = kin(def.x, def.y, def.z);
-      body.setRotation(rotX(-def.angle), true);
+      const body = kin(def, 0, 0, 0);
+      body.setRotation(qmul(yawQ(def.yaw ?? 0), rotX(-def.angle)), true);
       world.createCollider(R.ColliderDesc.cuboid(def.w / 2, 0.3, def.len / 2).setTranslation(0, -0.3, 0).setFriction(0.9), body);
       objects.push({ kind: 'seesaw', def, body, shape: { type: 'box', hx: def.w / 2, hy: 0.3, hz: def.len / 2, oy: -0.3 }, a: -def.angle });
     }
@@ -94,10 +99,10 @@ export function createLevelPhysics(R, world, level, opts = {}) {
     plazas,
     objects,
     finishIndex: plazas.length - 1,
-    spawn: (i) => ({ pos: { x: plazas[i].x, y: plazas[i].y + 1.1, z: plazas[i].z - plazas[i].l / 2 + 5 }, yaw: 0 }),
+    spawn: (i) => ({ pos: { x: plazas[i].x, y: plazas[i].y + 1.1, z: plazas[i].z }, yaw: plazas[i].spawnYaw ?? 0 }),
     plazaAt(pos) {
       for (const p of plazas) {
-        if (Math.abs(pos.x - p.x) <= p.w / 2 && Math.abs(pos.z - p.z) <= p.l / 2 && pos.y > p.y - 1 && pos.y < p.y + 5) return p.index;
+        if (Math.hypot(pos.x - p.x, pos.z - p.z) <= p.r + 1.5 && pos.y > p.y - 1 && pos.y < p.y + 5) return p.index;
       }
       return -1;
     },
@@ -138,29 +143,47 @@ export function rotX(a) {
 
 const frac = (v) => v - Math.floor(v);
 
+export function yawQ(h) {
+  return { x: 0, y: Math.sin(h / 2), z: 0, w: Math.cos(h / 2) };
+}
+export function qmul(a, b) {
+  return {
+    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+  };
+}
+
 function stepObject(o, t, dt, car, speed) {
   const d = o.def;
+  const h = d.yaw ?? 0;
+  const at = (lx, ly, lz) => {
+    const w = toWorld(d.x, d.z, h, lx, lz);
+    return { x: w.x, y: d.y + ly, z: w.z };
+  };
+  const loc = car ? toLocal(d.x, d.z, h, car.x, car.z) : null; // car in the obstacle's frame
   if (o.kind === 'gate') {
     const u = frac(t / d.period + d.phase);
     let target = u < d.openFrac ? 4.6 : 0;
     // never close onto the car: hold the gate up while the car is underneath
-    const under = car && Math.abs(car.z - d.z) < 3.2 && Math.abs(car.x - d.x) < d.w / 2 + 1;
+    const under = loc && Math.abs(loc.lz) < 3.2 && Math.abs(loc.lx) < d.w / 2 + 1;
     if (under && target < o.lift) target = o.lift;
     o.lift += Math.max(-6 * dt, Math.min(6 * dt, target - o.lift));
-    o.body.setNextKinematicTranslation({ x: d.x, y: d.y + 1.6 + o.lift, z: d.z });
+    o.body.setNextKinematicTranslation(at(0, 1.6 + o.lift, 0));
   } else if (o.kind === 'sweeper') {
     // travels between 0.5 m over the middle and the road edge on its own side
     const far = d.roadW / 2 - 1.75;
     const c = (far - 0.5) / 2;
     const a = (far + 0.5) / 2;
-    const x = d.x + d.side * (c + a * Math.sin(2 * Math.PI * (t / d.period + d.phase)));
-    o.body.setNextKinematicTranslation({ x, y: d.y + 0.75, z: d.z });
+    o.lx = d.side * (c + a * Math.sin(2 * Math.PI * (t / d.period + d.phase)));
+    o.body.setNextKinematicTranslation(at(o.lx, 0.75, 0));
   } else if (o.kind === 'pendulum') {
     const phi = d.maxAngle * Math.sin(2 * Math.PI * (t / d.period + d.phase));
-    o.body.setNextKinematicTranslation({ x: d.x + d.arm * Math.sin(phi), y: d.y + d.pivotH - d.arm * Math.cos(phi), z: d.z });
+    o.body.setNextKinematicTranslation(at(d.arm * Math.sin(phi), d.pivotH - d.arm * Math.cos(phi), 0));
     o.phi = phi;
   } else if (o.kind === 'elevator') {
-    const on = car && Math.abs(car.x - d.x) < d.w / 2 && Math.abs(car.z - d.z) < d.len / 2 - 0.5 && car.y > o.top - 0.5 && car.y < o.top + 3;
+    const on = loc && Math.abs(loc.lx) < d.w / 2 && Math.abs(loc.lz) < d.len / 2 - 0.5 && car.y > o.top - 0.5 && car.y < o.top + 3;
     o.still = on && speed < 1.2 ? o.still + dt : 0;
     o.away = on ? 0 : o.away + dt;
     const speedUp = (d.y1 - d.y) / 3;
@@ -174,14 +197,13 @@ function stepObject(o, t, dt, car, speed) {
       o.top = Math.max(d.y, o.top - speedUp * dt);
       if (o.top <= d.y) o.state = 'down';
     }
-    o.body.setNextKinematicTranslation({ x: d.x, y: o.top - 0.5, z: d.z });
+    o.body.setNextKinematicTranslation({ ...at(0, 0, 0), y: o.top - 0.5 });
   } else if (o.kind === 'seesaw') {
-    const on = car && Math.abs(car.x - d.x) < d.w / 2 + 1 && Math.abs(car.z - d.z) < d.len / 2 + 1;
-    // off the plank it settles toward whichever end the car will meet next, so a reset
-    // back to the plaza never leaves the near end raised
-    let target = car && car.z > d.z ? d.angle : -d.angle;
-    if (on && Math.abs(car.z - d.z) <= 1) target = o.a;
+    const on = loc && Math.abs(loc.lx) < d.w / 2 + 1 && Math.abs(loc.lz) < d.len / 2 + 1;
+    // settle toward whichever end the car will meet next (works from either direction and after a reset)
+    let target = loc && loc.lz > 0 ? d.angle : -d.angle;
+    if (on && Math.abs(loc.lz) <= 1) target = o.a;
     o.a += Math.max(-0.5 * dt, Math.min(0.5 * dt, target - o.a));
-    o.body.setNextKinematicRotation(rotX(o.a));
+    o.body.setNextKinematicRotation(qmul(yawQ(h), rotX(o.a)));
   }
 }

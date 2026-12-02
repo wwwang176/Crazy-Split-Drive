@@ -1,28 +1,28 @@
 import { LEVEL } from './config.js';
 import { buildTerrain } from './generate.js';
 
-/** Geometry rules from spec §7.6. Returns a list of problems (empty = OK). */
+const DEG = Math.PI / 180;
+
+/** Geometry rules from spec §7.6 / §12 / §13. Returns a list of problems (empty = OK). */
 export function validateLevel(level, { terrain = true } = {}) {
   const errs = [];
   const err = (m) => errs.push(m);
   const { plazas, sections } = level;
   if (sections.length < LEVEL.sections[0] || sections.length > LEVEL.sections[1]) err(`section count ${sections.length}`);
-  if (plazas[0].kind !== 'start' || plazas[plazas.length - 1].kind !== 'finish') err('plaza kinds');
+  if (plazas[0].kind !== 'start' || plazas.at(-1).kind !== 'finish') err('plaza kinds');
   if (plazas.length !== sections.length + 1) err('plaza count');
 
   for (const s of sections) {
     const tag = `s${s.index}`;
+    const A = plazas[s.from];
+    const B = plazas[s.to];
     if (s.routes.length < 2 || s.routes.length > 3) err(`${tag}: ${s.routes.length} routes`);
-    const pIn = plazas[s.index];
-    const pOut = plazas[s.index + 1];
     s.routes.forEach((r, ri) => {
       const rt = `${tag}r${ri}`;
       const first = r.segments[0][0];
       const last = r.segments.at(-1).at(-1);
-      if (Math.abs(first.z - (pIn.z + pIn.l / 2)) > 0.01 || Math.abs(first.y - pIn.y) > 0.01) err(`${rt}: start not on plaza`);
-      if (Math.abs(last.z - (pOut.z - pOut.l / 2)) > 0.01 || Math.abs(last.y - pOut.y) > 0.01) err(`${rt}: end not on plaza`);
-      if (Math.abs(first.x - r.x) > 0.01 || Math.abs(last.x - r.x) > 0.01) err(`${rt}: ends not on route line`);
-      if (Math.abs(r.x) + first.w / 2 > pIn.w / 2 || Math.abs(r.x) + last.w / 2 > pOut.w / 2) err(`${rt}: wider than plaza`);
+      if (Math.hypot(first.x - A.x, first.z - A.z) > 0.01 || Math.abs(first.y - A.y) > 0.01) err(`${rt}: does not start on its disc`);
+      if (Math.hypot(last.x - B.x, last.z - B.z) > 0.01 || Math.abs(last.y - B.y) > 0.01) err(`${rt}: does not end on the next disc`);
       if (r.segments.length !== r.breaks.length + 1) err(`${rt}: breaks mismatch`);
       for (const b of r.breaks) {
         const len = b.to - b.from;
@@ -34,71 +34,116 @@ export function validateLevel(level, { terrain = true } = {}) {
           if (p.w < LEVEL.minWidth) err(`${rt}: width ${p.w}`);
           if (i === 0) continue;
           const q = seg[i - 1];
-          const dz = p.z - q.z;
-          if (!(dz > 0)) err(`${rt}: z not increasing at ${p.z.toFixed(1)}`);
-          const run = Math.hypot(p.x - q.x, dz);
-          const grade = Math.abs(p.y - q.y) / run;
+          const run = Math.hypot(p.x - q.x, p.z - q.z);
+          if (run < 0.05 || run > LEVEL.sample * 1.6) err(`${rt}: sample spacing ${run.toFixed(2)} at s ${p.s.toFixed(0)}`);
+          const grade = Math.abs(p.y - q.y) / Math.max(run, 0.05);
           const max = p.steep || q.steep ? LEVEL.steepMax : LEVEL.gradeMax;
-          if (grade > max + 1e-6) err(`${rt}: grade ${grade.toFixed(3)} at z ${p.z.toFixed(1)}`);
-          if (i >= 2) {
-            const o = seg[i - 2];
-            const R = radius(o, q, p);
-            if (R < LEVEL.minRadius) err(`${rt}: radius ${R.toFixed(1)} at z ${p.z.toFixed(1)}`);
+          if (grade > max + 1e-6) err(`${rt}: grade ${grade.toFixed(3)} at s ${p.s.toFixed(0)}`);
+          if (i >= 2 && i < seg.length - 1) {
+            const R = radius(seg[i - 2], q, p);
+            if (R < LEVEL.minRadius) err(`${rt}: radius ${R.toFixed(1)} at s ${p.s.toFixed(0)}`);
           }
         }
       }
     });
-    // neighbouring routes must not touch (sampled along z, meander + obstacle extents included)
-    const extentAt = (r, z) => {
-      for (const seg of r.segments) {
-        for (let i = 1; i < seg.length; i++) {
-          if (seg[i - 1].z <= z && z <= seg[i].z) {
-            const t = (z - seg[i - 1].z) / (seg[i].z - seg[i - 1].z || 1);
-            const p = seg[i - 1];
-            const x = p.x + (seg[i].x - p.x) * t;
-            return { x, half: Math.max(p.w / 2, p.env ?? 0) };
-          }
-        }
-      }
-      return null; // inside a gap / platform: use the route line
-    };
-    for (let z = s.z0; z <= s.z1; z += 4) {
-      const ex = s.routes.map((r) => extentAt(r, z) ?? { x: r.x, half: 6 });
-      for (let a = 1; a < ex.length; a++) {
-        const gap = Math.abs(ex[a].x - ex[a - 1].x) - ex[a].half - ex[a - 1].half;
-        if (gap < LEVEL.routeClearance) {
-          err(`${tag}: routes ${a - 1},${a} too close (${gap.toFixed(1)}) at z ${z}`);
-          break;
-        }
-      }
-    }
+    crossingRules(s, A, B, err, tag);
   }
+  sectionSeparation(level, err);
+
   if (terrain) {
     const t = buildTerrain(level);
     outer: for (const s of sections) {
       for (const r of s.routes) {
-        for (const seg of r.segments) for (let i = 0; i < seg.length; i++) {
-          const p = seg[i];
-          const h = t.heightAt(p.x, p.z);
-          // bridge ends sit on abutments; only the middle of a bridge needs a valley under it
-          const midBridge = p.carve && seg[i - 3]?.carve && seg[i + 3]?.carve;
-          if (h > p.y - 0.02) {
-            err(`terrain above trail at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
-            break outer;
-          }
-          if (midBridge && h > p.y - 4) {
-            err(`no valley under bridge at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
-            break outer;
-          }
-          if (!p.deck && h < p.y - 0.8) {
-            err(`trail not on its ridge at ${p.x.toFixed(0)},${p.z.toFixed(0)} (${(p.y - h).toFixed(2)})`);
-            break outer;
+        for (const seg of r.segments) {
+          for (let i = 0; i < seg.length; i++) {
+            const p = seg[i];
+            const h = t.heightAt(p.x, p.z);
+            if (h > p.y - 0.02) {
+              err(`terrain above trail at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
+              break outer;
+            }
+            const midBridge = p.carve && seg[i - 3]?.carve && seg[i + 3]?.carve;
+            if (midBridge && h > p.y - 4) {
+              err(`no valley under bridge at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
+              break outer;
+            }
+            if (!p.deck && h < p.y - 0.8) {
+              err(`trail not on its ridge at ${p.x.toFixed(0)},${p.z.toFixed(0)} (${(p.y - h).toFixed(2)})`);
+              break outer;
+            }
           }
         }
       }
     }
   }
   return errs;
+}
+
+/** Wherever two trails of a section touch (away from the discs) it must be a clean crossing. */
+function crossingRules(s, A, B, err, tag) {
+  const hub = (p) => Math.hypot(p.x - A.x, p.z - A.z) < LEVEL.hubRadius || Math.hypot(p.x - B.x, p.z - B.z) < LEVEL.hubRadius;
+  const half = (p) => Math.max(p.w / 2, p.env ?? 0);
+  const routes = s.routes.map((r) => r.segments.flat());
+  const tangent = (pts, i) => {
+    const a = pts[Math.max(0, i - 2)];
+    const b = pts[Math.min(pts.length - 1, i + 2)];
+    const L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    return [(b.x - a.x) / L, (b.z - a.z) / L];
+  };
+  for (let a = 0; a < routes.length; a++) {
+    for (let b = a; b < routes.length; b++) {
+      const P = routes[a];
+      const Q = routes[b];
+      const clusters = new Map();
+      for (let i = 0; i < P.length; i++) {
+        const p = P[i];
+        if (hub(p)) continue;
+        for (let j = a === b ? i + 1 : 0; j < Q.length; j++) {
+          const q = Q[j];
+          if (a === b && Math.abs(q.s - p.s) < 45) continue;
+          if (Math.abs(q.x - p.x) > 20 || Math.abs(q.z - p.z) > 20 || hub(q)) continue;
+          const d = Math.hypot(q.x - p.x, q.z - p.z);
+          if (d > half(p) + half(q) + LEVEL.crossClear) continue;
+          const k = Math.round(p.s / 30);
+          if (!clusters.has(k)) clusters.set(k, []);
+          clusters.get(k).push([i, j, d]);
+        }
+      }
+      for (const list of clusters.values()) {
+        const [i, j] = list.reduce((m, c) => (c[2] < m[2] ? c : m));
+        const p = P[i];
+        const q = Q[j];
+        const where = `${tag} routes ${a}/${b} at ${p.x.toFixed(0)},${p.z.toFixed(0)}`;
+        if (list.some(([x, y]) => P[x].piece || Q[y].piece || P[x].env || Q[y].env)) return err(`${where}: touches an obstacle`);
+        const [ax, az] = tangent(P, i);
+        const [bx, bz] = tangent(Q, j);
+        if (Math.acos(Math.min(1, Math.abs(ax * bx + az * bz))) < LEVEL.crossMinDeg * DEG - 1e-6) return err(`${where}: shallow crossing`);
+        if (Math.abs(p.y - q.y) > 0.25) return err(`${where}: crossing heights differ (${p.y.toFixed(2)} vs ${q.y.toFixed(2)})`);
+      }
+    }
+  }
+}
+
+/** Trails of different sections never meet, except near the disc they share. */
+function sectionSeparation(level, err) {
+  const { sections, plazas } = level;
+  for (let a = 0; a < sections.length; a++) {
+    for (let b = a + 1; b < sections.length; b++) {
+      const shared = b === a + 1 ? plazas[sections[b].from] : null;
+      const P = sections[a].routes.flatMap((r) => r.segments.flat());
+      const Q = sections[b].routes.flatMap((r) => r.segments.flat());
+      for (const p of P) {
+        if (shared && Math.hypot(p.x - shared.x, p.z - shared.z) < LEVEL.sharedDiscFree) continue;
+        for (const q of Q) {
+          if (Math.abs(q.x - p.x) > 25 || Math.abs(q.z - p.z) > 25) continue;
+          if (shared && Math.hypot(q.x - shared.x, q.z - shared.z) < LEVEL.sharedDiscFree) continue;
+          if (Math.hypot(q.x - p.x, q.z - p.z) < Math.max(p.w / 2, p.env ?? 0) + Math.max(q.w / 2, q.env ?? 0) + 2) {
+            return err(`sections ${a}/${b} touch at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
+          }
+        }
+      }
+    }
+  }
 }
 
 function radius(a, b, c) {

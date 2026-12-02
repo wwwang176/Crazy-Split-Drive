@@ -42,7 +42,7 @@ export function createMapView(canvas) {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     for (const r of map.routes) {
-      ctx.strokeStyle = '#c9cfdf';
+      ctx.strokeStyle = '#d9c08c';
       ctx.lineWidth = Math.max(5 * unit, (r.width ?? 8) * sx * 0.8);
       for (const seg of r.segments) {
         ctx.beginPath();

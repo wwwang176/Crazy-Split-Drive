@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildTerrain, plazaWalls } from '../../../shared/level/generate.js';
+import { buildTerrain, roadIndex } from '../../../shared/level/generate.js';
 import { createRng } from '../../../shared/rng.js';
 import { roadSkirt, roadTop } from './roadGeometry.js';
 
@@ -29,6 +29,34 @@ const asphalt = () =>
     g.fillRect(s * 0.95, 0, s * 0.05, s);
     g.fillStyle = '#ffcc33';
     g.fillRect(s * 0.485, 0, s * 0.03, s * 0.5);
+  });
+const dirt = () =>
+  canvasTex('dirt', (g, s) => {
+    const img = g.createImageData(s, s);
+    for (let y = 0; y < s; y++) {
+      for (let x = 0; x < s; x++) {
+        const u = x / (s - 1);
+        const edge = Math.min(1, Math.min(u, 1 - u) / 0.16); // soft shoulders blend into the grass
+        const rut = 1 - 0.12 * Math.exp(-(((u - 0.3) / 0.05) ** 2)) - 0.12 * Math.exp(-(((u - 0.7) / 0.05) ** 2));
+        const n = 0.88 + Math.random() * 0.2;
+        const i = (y * s + x) * 4;
+        img.data[i] = 214 * n * rut;
+        img.data[i + 1] = 186 * n * rut;
+        img.data[i + 2] = 138 * n * rut;
+        img.data[i + 3] = 255 * edge;
+      }
+    }
+    g.putImageData(img, 0, 0);
+  });
+const planks = () =>
+  canvasTex('planks', (g, s) => {
+    for (let i = 0; i < 8; i++) {
+      const v = 120 + Math.floor(Math.random() * 40);
+      g.fillStyle = `rgb(${v + 40},${v},${v - 50})`;
+      g.fillRect(0, (i * s) / 8, s, s / 8 - 2);
+      g.fillStyle = '#3a2614';
+      g.fillRect(0, ((i + 1) * s) / 8 - 2, s, 2);
+    }
   });
 const gravelTex = () =>
   canvasTex('gravel', (g, s) => {
@@ -74,72 +102,82 @@ export function createLevelView(scene, level, phys) {
     root.add(m);
     return m;
   };
-  const roadMat = new THREE.MeshStandardMaterial({ map: asphalt(), roughness: 0.9 });
-  const gravelMat = new THREE.MeshStandardMaterial({ map: gravelTex(), roughness: 1 });
-  const skirtMat = new THREE.MeshStandardMaterial({ color: 0x7b6a58, roughness: 1 });
+  const trailMat = new THREE.MeshStandardMaterial({ map: dirt(), roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const gravelMat = new THREE.MeshStandardMaterial({ map: gravelTex(), roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
+  const deckMat = new THREE.MeshStandardMaterial({ map: planks(), roughness: 0.9 });
+  const beamMat = new THREE.MeshStandardMaterial({ color: 0x5a3d22, roughness: 1 });
 
-  // ---- roads ----
+  // ---- trails (dirt on the terrain) and built decks (wood) ----
   for (const s of level.sections) {
     for (const r of s.routes) {
       for (const seg of r.segments) {
+        const key = (p) => `${p.surface ?? ''}|${p.deck ?? ''}`;
         let start = 0;
         for (let i = 1; i <= seg.length; i++) {
-          const end = i === seg.length || (seg[i].surface ?? '') !== (seg[start].surface ?? '');
-          if (!end) continue;
+          if (i < seg.length && key(seg[i]) === key(seg[start])) continue;
           const part = seg.slice(start, Math.min(seg.length, i + 1));
+          const first = seg[start];
           if (part.length >= 2) {
-            const t = roadTop(part);
-            add(new THREE.Mesh(geo(t.positions, t.indices, t.uvs), seg[start].surface === 'gravel' ? gravelMat : roadMat));
+            if (first.deck) {
+              const t = roadTop(part);
+              add(new THREE.Mesh(geo(t.positions, t.indices, t.uvs), deckMat), true, true);
+              const k = roadSkirt(part, 0.8);
+              add(new THREE.Mesh(geo(k.positions, k.indices), beamMat), true, true);
+            } else {
+              const wide = part.map((p) => ({ ...p, y: p.y + 0.03, w: p.w + 2.4 }));
+              const t = roadTop(wide);
+              add(new THREE.Mesh(geo(t.positions, t.indices, t.uvs), first.surface === 'gravel' ? gravelMat : trailMat), false, true);
+            }
           }
           start = i;
         }
-        const k = roadSkirt(seg);
-        add(new THREE.Mesh(geo(k.positions, k.indices), skirtMat), true, true);
       }
     }
   }
 
-  // ---- plazas + arches ----
-  const plazaMat = new THREE.MeshStandardMaterial({ color: 0xc9c2b4, roughness: 0.95 });
+  // ---- plazas: a flat dirt pad with a painted frame and label (no gantry) ----
+  const padMat = new THREE.MeshStandardMaterial({ color: 0xcdb48a, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 });
   for (const p of level.plazas) {
-    const box = add(new THREE.Mesh(new THREE.BoxGeometry(p.w, 2, p.l), plazaMat), false, true);
-    box.position.set(p.x, p.y - 1, p.z);
+    const pad = add(new THREE.Mesh(new THREE.PlaneGeometry(p.w, p.l), padMat), false, true);
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(p.x, p.y + 0.02, p.z);
     const color = p.kind === 'finish' ? 0xffcc33 : p.kind === 'start' ? 0x4da3ff : 0x4cd480;
-    const mat = new THREE.MeshStandardMaterial({ color });
-    // start arch at the exit, CP / finish arches at the entrance (you drive under them on arrival)
-    const az = p.kind === 'start' ? p.z + p.l / 2 - 0.6 : p.z - p.l / 2 + 0.6;
-    for (const sx of [-1, 1]) {
-      const pole = add(new THREE.Mesh(new THREE.BoxGeometry(0.8, 8, 0.8), mat), true);
-      pole.position.set(p.x + sx * (p.w / 2 - 0.5), p.y + 4, az);
+    const lineMat = new THREE.MeshBasicMaterial({ color });
+    const t = 0.7;
+    for (const [w, l, x, z] of [
+      [p.w, t, p.x, p.z - p.l / 2 + t / 2],
+      [p.w, t, p.x, p.z + p.l / 2 - t / 2],
+      [t, p.l, p.x - p.w / 2 + t / 2, p.z],
+      [t, p.l, p.x + p.w / 2 - t / 2, p.z],
+    ]) {
+      const line = add(new THREE.Mesh(new THREE.PlaneGeometry(w, l), lineMat));
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(x, p.y + 0.05, z);
     }
-    const bannerMat = p.kind === 'finish' ? new THREE.MeshStandardMaterial({ map: checker() }) : mat;
-    const banner = add(new THREE.Mesh(new THREE.BoxGeometry(p.w, 1.6, 0.4), bannerMat), true);
-    banner.position.set(p.x, p.y + 8, az);
-    const label = textSprite(p.kind === 'finish' ? '終點' : p.kind === 'start' ? '起點' : `CP ${p.index}`, color);
-    label.position.set(p.x, p.y + 10.5, az);
+    if (p.kind === 'finish') {
+      const strip = add(new THREE.Mesh(new THREE.PlaneGeometry(p.w - 2 * t, 3), new THREE.MeshBasicMaterial({ map: checker() })));
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.set(p.x, p.y + 0.06, p.z - p.l / 2 + t + 1.5);
+    }
+    const label = groundText(p.kind === 'finish' ? '終點' : p.kind === 'start' ? '起點' : `CP ${p.index}`, color);
+    label.position.set(p.x, p.y + 0.07, p.kind === 'start' ? p.z + p.l / 2 - 7 : p.z);
     root.add(label);
-  }
-
-  const curbMat = new THREE.MeshStandardMaterial({ map: stripes('#e53935', '#ffffff') });
-  for (const w of plazaWalls(level)) {
-    const m = add(new THREE.Mesh(new THREE.BoxGeometry(w.hx * 2, w.hy * 2, w.hz * 2), curbMat), true, true);
-    m.position.set(w.x, w.y, w.z);
   }
 
   // ---- moving / special objects ----
   const mirrors = [];
   const mats = {
-    gate: new THREE.MeshStandardMaterial({ map: stripes('#e53935', '#ffffff') }),
-    sweeper: new THREE.MeshStandardMaterial({ map: stripes('#ff9800', '#222222') }),
-    elevator: new THREE.MeshStandardMaterial({ map: stripes('#ffcc33', '#333333') }),
-    wall: new THREE.MeshStandardMaterial({ color: 0x8d8d8d }),
-    seesaw: new THREE.MeshStandardMaterial({ color: 0xb07a45 }),
-    pendulum: new THREE.MeshStandardMaterial({ color: 0x3a3f58, metalness: 0.4, roughness: 0.4 }),
+    gate: new THREE.MeshStandardMaterial({ map: stripes('#b5452c', '#e8d9b5') }),
+    sweeper: new THREE.MeshStandardMaterial({ map: planks() }),
+    elevator: new THREE.MeshStandardMaterial({ map: planks() }),
+    wall: new THREE.MeshStandardMaterial({ color: 0x8a8378, roughness: 1, flatShading: true }),
+    seesaw: new THREE.MeshStandardMaterial({ map: planks() }),
+    pendulum: new THREE.MeshStandardMaterial({ color: 0x77736c, roughness: 1, flatShading: true }),
   };
-  const postMat = new THREE.MeshStandardMaterial({ color: 0x666b7a });
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x5a3d22, roughness: 1 });
   for (const o of phys.objects) {
     const sh = o.shape;
-    const g = sh.type === 'ball' ? new THREE.SphereGeometry(sh.r, 24, 16) : new THREE.BoxGeometry(sh.hx * 2, sh.hy * 2, sh.hz * 2);
+    const g = sh.type === 'ball' ? new THREE.DodecahedronGeometry(sh.r * 1.05, 1) : new THREE.BoxGeometry(sh.hx * 2, sh.hy * 2, sh.hz * 2);
     if (sh.oy) g.translate(0, sh.oy, 0);
     const mesh = add(new THREE.Mesh(g, mats[o.kind] ?? mats.wall), true, true);
     const d = o.def;
@@ -173,7 +211,7 @@ export function createLevelView(scene, level, phys) {
   }
 
   // ---- terrain + water + trees ----
-  const t = buildTerrain(level);
+  const t = phys.terrain ?? buildTerrain(level);
   const tg = new THREE.BufferGeometry();
   const pos = new Float32Array(t.cols * t.rows * 3);
   const col = new Float32Array(t.cols * t.rows * 3);
@@ -184,9 +222,13 @@ export function createLevelView(scene, level, phys) {
       const h = t.heights[i];
       pos.set([t.minX + k * t.cellSize, h, t.minZ + r * t.cellSize], i * 3);
       const rel = h - level.water;
-      if (rel < 1.5) c.set(0xd9c98f);
-      else if (rel < 22) c.set(0x5f9e4a).lerp(new THREE.Color(0x3f7a35), rel / 22);
-      else c.set(0x7d7466).lerp(new THREE.Color(0xeeeeee), Math.min(1, (rel - 22) / 30));
+      const hx = t.heights[r * t.cols + Math.min(t.cols - 1, k + 1)] - t.heights[r * t.cols + Math.max(0, k - 1)];
+      const hz = t.heights[Math.min(t.rows - 1, r + 1) * t.cols + k] - t.heights[Math.max(0, r - 1) * t.cols + k];
+      const slope = Math.hypot(hx, hz) / (2 * t.cellSize);
+      if (rel < 1.2) c.set(0xd9c98f);
+      else if (slope > 0.75) c.set(0x8a7a66).lerp(new THREE.Color(0x6f655a), Math.min(1, slope - 0.75));
+      else if (rel < 26) c.set(0x6aa84f).lerp(new THREE.Color(0x3f7a35), rel / 26).lerp(new THREE.Color(0x8c7a56), Math.max(0, slope - 0.45));
+      else c.set(0x7d7466).lerp(new THREE.Color(0xeeeeee), Math.min(1, (rel - 26) / 30));
       col.set([c.r, c.g, c.b], i * 3);
     }
   }
@@ -201,7 +243,7 @@ export function createLevelView(scene, level, phys) {
   tg.setAttribute('color', new THREE.BufferAttribute(col, 3));
   tg.setIndex(idx);
   tg.computeVertexNormals();
-  add(new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true })), false, true);
+  add(new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })), false, true);
 
   const water = add(
     new THREE.Mesh(
@@ -213,14 +255,17 @@ export function createLevelView(scene, level, phys) {
   water.position.set((level.bounds.minX + level.bounds.maxX) / 2, level.water, (level.bounds.minZ + level.bounds.maxZ) / 2);
 
   const rng = createRng(level.seed ^ 0x51ed);
+  const ridx = roadIndex(level, 16);
   const trees = [];
-  for (let n = 0; n < 2500 && trees.length < 450; n++) {
+  for (let n = 0; n < 4000 && trees.length < 600; n++) {
     const x = t.minX + rng.next() * t.cols * t.cellSize;
     const z = t.minZ + rng.next() * t.rows * t.cellSize;
     const h = t.heightAt(x, z);
     const rel = h - level.water;
-    if (rel < 2 || rel > 24) continue;
-    if (nearRoad(level, x, z)) continue;
+    if (rel < 2 || rel > 28) continue;
+    if (Math.abs(t.heightAt(x + 2, z) - t.heightAt(x - 2, z)) + Math.abs(t.heightAt(x, z + 2) - t.heightAt(x, z - 2)) > 3) continue;
+    const near = ridx.nearest(x, z, 1);
+    if (near && near.d < 12) continue;
     trees.push([x, h, z, 0.7 + rng.next() * 0.8]);
   }
   const treeGeo = new THREE.ConeGeometry(2.2, 7, 7);
@@ -262,13 +307,22 @@ export function createLevelView(scene, level, phys) {
   };
 }
 
-function nearRoad(level, x, z) {
-  for (const s of level.sections) {
-    if (z < s.z0 - 40 || z > s.z1 + 40) continue;
-    for (const r of s.routes) if (Math.abs(x - r.x) < 30) return true;
-  }
-  for (const p of level.plazas) if (Math.abs(z - p.z) < 40 && Math.abs(x - p.x) < p.w / 2 + 20) return true;
-  return false;
+function groundText(text, color) {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 160;
+  const g = c.getContext('2d');
+  g.fillStyle = `#${color.toString(16).padStart(6, '0')}`;
+  g.font = '900 120px sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(text, 256, 84);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(16, 5), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2;
+  m.rotation.z = Math.PI; // readable from behind the car (looking toward +z)
+  return m;
 }
 
 function textSprite(text, color, width = 256) {

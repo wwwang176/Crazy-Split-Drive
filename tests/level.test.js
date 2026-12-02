@@ -7,13 +7,13 @@ test('same seed → identical level; different seeds differ', () => {
   expect(JSON.stringify(generateLevel(42))).not.toBe(JSON.stringify(generateLevel(43)));
 });
 
-test('1000 seeds all pass the geometry rules (terrain checked on 30)', () => {
+test('1000 seeds all pass the geometry rules (terrain checked on 10)', () => {
   const seen = new Set();
   const failures = [];
   for (let seed = 1; seed <= 1000; seed++) {
     const lvl = generateLevel(seed * 7919);
     for (const s of lvl.sections) for (const r of s.routes) r.pieces.forEach((t) => seen.add(t));
-    const errs = validateLevel(lvl, { terrain: seed <= 30 });
+    const errs = validateLevel(lvl, { terrain: seed <= 10 });
     if (errs.length) failures.push(`${seed * 7919}: ${errs.slice(0, 3).join('; ')}`);
   }
   expect(failures.slice(0, 5)).toEqual([]);

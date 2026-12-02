@@ -1,5 +1,5 @@
-import { plazaWalls, roadIndex } from '../../../shared/level/generate.js';
-import { roadCollider } from './roadGeometry.js';
+import { buildTerrain, roadIndex } from '../../../shared/level/generate.js';
+import { roadCollider, roadTop } from './roadGeometry.js';
 
 const GRAVEL_GRIP = 0.4;
 
@@ -8,7 +8,7 @@ const GRAVEL_GRIP = 0.4;
  * Returns {plazas, finishIndex, spawn(i), plazaAt(pos), isFallen(pos), gripFor(collider), update(dt, car), objects}
  * objects: [{kind, body, shape:{type:'box'|'ball', hx,hy,hz | r}, def}] for the view to mirror.
  */
-export function createLevelPhysics(R, world, level) {
+export function createLevelPhysics(R, world, level, opts = {}) {
   const gravel = new Set();
   const idx = roadIndex(level);
 
@@ -18,7 +18,15 @@ export function createLevelPhysics(R, world, level) {
         // split gravel stretches into their own colliders so wheels can tell the surface
         for (const run of splitBySurface(seg)) {
           if (run.pts.length < 2) continue;
-          const { vertices, indices } = roadCollider(run.pts);
+          // built structures (bridges, ramps) are solid slabs; trails are a surface on the terrain
+          let vertices;
+          let indices;
+          if (run.deck) ({ vertices, indices } = roadCollider(run.pts));
+          else {
+            const t = roadTop(run.pts);
+            vertices = new Float32Array(t.positions);
+            indices = new Uint32Array(t.indices);
+          }
           const col = world.createCollider(R.ColliderDesc.trimesh(vertices, indices).setFriction(0.9));
           if (run.surf === 'gravel') gravel.add(col.handle);
         }
@@ -29,7 +37,20 @@ export function createLevelPhysics(R, world, level) {
     world.createCollider(R.ColliderDesc.cuboid(p.w / 2, 1, p.l / 2).setTranslation(p.x, p.y - 1, p.z).setFriction(0.9));
   }
 
-  for (const w of plazaWalls(level)) world.createCollider(R.ColliderDesc.cuboid(w.hx, w.hy, w.hz).setTranslation(w.x, w.y, w.z));
+  // terrain: Rapier heightfield is column-major with rows along z and cols along x
+  const terrain = opts.terrain ?? buildTerrain(level);
+  {
+    const { rows, cols, cellSize, minX, minZ, heights } = terrain;
+    const hf = new Float32Array(rows * cols);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) hf[c * rows + r] = heights[r * cols + c];
+    const sx = (cols - 1) * cellSize;
+    const sz = (rows - 1) * cellSize;
+    world.createCollider(
+      R.ColliderDesc.heightfield(rows - 1, cols - 1, hf, { x: sx, y: 1, z: sz })
+        .setTranslation(minX + sx / 2, 0, minZ + sz / 2)
+        .setFriction(0.7),
+    );
+  }
 
   const objects = [];
   const kin = (x, y, z) => world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(x, y, z));
@@ -69,6 +90,7 @@ export function createLevelPhysics(R, world, level) {
   const plazas = level.plazas;
   return {
     level,
+    terrain,
     plazas,
     objects,
     finishIndex: plazas.length - 1,
@@ -96,18 +118,17 @@ export function createLevelPhysics(R, world, level) {
 
 function splitBySurface(seg) {
   const runs = [];
+  const key = (p) => `${p.surface ?? ''}|${p.deck ?? ''}`;
   let cur = [seg[0]];
-  let surf = seg[0].surface;
   for (let i = 1; i < seg.length; i++) {
     const p = seg[i];
-    if ((p.surface ?? '') !== (surf ?? '')) {
+    if (key(p) !== key(cur[cur.length - 1])) {
       cur.push(p); // shared boundary point: no crack between colliders
-      runs.push({ surf, pts: cur });
+      runs.push({ surf: cur[0].surface, deck: cur[0].deck, pts: cur });
       cur = [p];
-      surf = p.surface;
     } else cur.push(p);
   }
-  runs.push({ surf, pts: cur });
+  runs.push({ surf: cur[0].surface, deck: cur[0].deck, pts: cur });
   return runs;
 }
 

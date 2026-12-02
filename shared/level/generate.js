@@ -1,7 +1,7 @@
 import { createRng } from '../rng.js';
 import { createNoise } from '../noise.js';
 import { LEVEL } from './config.js';
-import { OBSTACLE_TYPES, buildPiece, run, smooth } from './obstacles.js';
+import { OBSTACLE_TYPES, buildPiece, minRadius, run, smooth } from './obstacles.js';
 
 const W = LEVEL.roadW;
 
@@ -29,7 +29,8 @@ export function generateLevel(seed, opts = {}) {
 
   for (let s = 0; s < nSections; s++) {
     const nRoutes = opts.routes ?? rng.pick([2, 3, 3]);
-    const offsets = LEVEL.routeOffsets[nRoutes];
+    const spread = rng.range(...LEVEL.routeSpread[nRoutes]);
+    const offsets = nRoutes === 2 ? [-spread, spread] : [-spread, 0, spread];
     const yNext = s === nSections - 1 ? y : y + rng.int(-LEVEL.heightStep, LEVEL.heightStep);
     const dh = yNext - y;
     // build each route's pieces (local), then pad to the same length
@@ -51,6 +52,7 @@ export function generateLevel(seed, opts = {}) {
     for (const r of routes) {
       const pad = L - r.len;
       const out = { x: r.x, pieces: r.types, segments: [], breaks: [], icons: [], envelope: W / 2 };
+      const spans = []; // [z0, z1] where the meander must be zero (obstacles, height ramp)
       let cur = []; // current continuous segment (world points)
       let lz = z0; // world z cursor
       const push = (pts, dz, yBase) => {
@@ -69,6 +71,8 @@ export function generateLevel(seed, opts = {}) {
       flat(LEVEL.leadIn + pad / 2);
       r.pieces.forEach((p, i) => {
         if (i) flat(LEVEL.between);
+        spans.push([lz, lz + p.length]);
+        const tag = PIECE_TAGS[p.type] ?? {};
         p.segments.forEach((seg, k) => {
           if (k) {
             const from = cur[cur.length - 1].z;
@@ -76,7 +80,11 @@ export function generateLevel(seed, opts = {}) {
             cur = [];
             out.breaks.push({ from, to: lz + seg[0].z, kind: p.platform ? 'platform' : 'gap' });
           }
-          push(seg, lz, y);
+          push(
+            seg.map((q) => ({ ...q, ...tag, ...(p.objects.length ? { env: p.envelope } : {}) })),
+            lz,
+            y,
+          );
         });
         for (const o of p.objects) objects.push({ ...o, x: r.x + o.x, y: y + o.y, z: lz + o.z, ...(o.y1 != null ? { y1: y + o.y1 } : {}) });
         const iz = lz + (p.iconAt ?? p.length / 2);
@@ -86,6 +94,7 @@ export function generateLevel(seed, opts = {}) {
       });
       flat(LEVEL.leadOut + pad / 2);
       if (rampLen) {
+        spans.push([lz, lz + rampLen]);
         push(run(0, rampLen, (t) => ({ y: dh * smooth(t) })), lz, y);
         lz += rampLen;
       }
@@ -94,6 +103,7 @@ export function generateLevel(seed, opts = {}) {
       last.z = z1;
       last.y = yNext;
       out.segments.push(cur);
+      meander(out, spans, z0, z1, rng);
       sec.routes.push(out);
     }
     sections.push(sec);
@@ -102,18 +112,78 @@ export function generateLevel(seed, opts = {}) {
     plazas.push({ index: s + 1, kind: s === nSections - 1 ? 'finish' : 'cp', x: 0, y, z, w: 0, l: PL });
   }
 
-  // plaza widths cover the routes on both sides
+  // plaza widths cover where the routes start / end on both sides
   for (const p of plazas) {
     const touching = sections.filter((s) => s.index === p.index - 1 || s.index === p.index);
-    const span = Math.max(...touching.flatMap((s) => s.routes.map((r) => Math.abs(r.x) + r.envelope)));
-    p.w = 2 * (span + LEVEL.plazaMargin - W / 2);
+    const span = Math.max(...touching.flatMap((s) => s.routes.map((r) => Math.abs(r.x) + W / 2)));
+    p.w = 2 * (span + LEVEL.plazaMargin);
   }
 
   const allY = [...plazas.map((p) => p.y), ...sections.flatMap((s) => s.routes.flatMap((r) => r.segments.flat().map((q) => q.y)))];
   const water = Math.min(...allY) - 16;
-  const xs = plazas.map((p) => p.w / 2);
+  const pts = sections.flatMap((s) => s.routes.flatMap((r) => r.segments.flat()));
+  const xs = [...plazas.map((p) => p.w / 2), ...pts.map((q) => Math.abs(q.x) + q.w / 2)];
   const bounds = { minX: -Math.max(...xs), maxX: Math.max(...xs), minZ: -PL / 2, maxZ: z - PL / 2 + PL };
   return { seed, plazas, sections, objects, water, bounds, terrainSeed: (seed * 2654435761) >>> 0 };
+}
+
+// Surface / terrain hints per obstacle: deck = built structure (wood), carve = deep valley underneath.
+const PIECE_TAGS = {
+  narrowBridge: { deck: 'wood', carve: true },
+  jump: { deck: 'wood' },
+  elevator: { deck: 'wood' },
+  seesaw: { deck: 'wood' },
+};
+
+/**
+ * Meander a route between its obstacles: lateral wiggle + rolling hills, blended to zero
+ * inside spans (obstacles, height ramp) and at both plazas. Scaled down until the
+ * radius / grade rules hold.
+ */
+function meander(route, spans, z0, z1, rng) {
+  const ramp = LEVEL.wanderRamp;
+  const mask = (z) => {
+    let m = Math.min(1, Math.max(0, (z - z0) / ramp), Math.max(0, (z1 - z) / ramp));
+    for (const [a, b] of spans) {
+      if (z >= a - 2 && z <= b + 2) return 0;
+      const d = z < a ? a - 2 - z : z - b - 2;
+      m = Math.min(m, Math.min(1, d / ramp));
+    }
+    return smooth(Math.max(0, m));
+  };
+  const comps = (count, amp, isY) =>
+    Array.from({ length: count }, () => {
+      const lambda = rng.range(...LEVEL.wanderLambda);
+      const a = isY ? rng.range(0.4, 1) * (LEVEL.hillGrade / count) * (lambda / (2 * Math.PI)) : amp / count;
+      return { a, k: (2 * Math.PI) / lambda, ph: rng.range(0, Math.PI * 2) };
+    });
+  const xs = comps(rng.int(1, 2), rng.range(...LEVEL.wanderX), false);
+  const ys = comps(2, 0, true);
+  const f = (cs, z) => cs.reduce((n, c) => n + c.a * Math.sin(c.k * z + c.ph), 0);
+  const base = route.segments.map((seg) => seg.map((q) => ({ ...q })));
+  for (let scale = 1; scale > 0.05; scale *= 0.75) {
+    const segs = base.map((seg) =>
+      seg.map((q) => {
+        const m = mask(q.z) * scale;
+        return m ? { ...q, x: q.x + f(xs, q.z) * m, y: q.y + f(ys, q.z) * m } : q;
+      }),
+    );
+    if (segs.every(okSegment)) {
+      route.segments = segs;
+      return;
+    }
+  }
+  route.segments = base;
+}
+
+function okSegment(seg) {
+  for (let i = 1; i < seg.length; i++) {
+    const [p, q] = [seg[i], seg[i - 1]];
+    const run = Math.hypot(p.x - q.x, p.z - q.z);
+    const max = p.steep || q.steep ? LEVEL.steepMax : LEVEL.gradeMax;
+    if (Math.abs(p.y - q.y) / run > max * 0.95) return false;
+  }
+  return minRadius(seg) >= LEVEL.minRadius + 1;
 }
 
 /** Deal obstacle types so a level shows variety before repeating. */
@@ -193,28 +263,108 @@ export function roadIndex(level, cell = 12) {
   };
 }
 
-/** Scenery heightfield, carved well below the roads (spec §7.3). */
-export function buildTerrain(level, cellSize = 6, margin = 160) {
+/** Path pieces as short segments for distance queries: [{ax,az,bx,bz,ay,by,w,carve}] in a hash grid. */
+function segmentIndex(level, cell = 12) {
+  const grid = new Map();
+  const add = (sg) => {
+    const i0 = Math.floor(Math.min(sg.ax, sg.bx) / cell);
+    const i1 = Math.floor(Math.max(sg.ax, sg.bx) / cell);
+    const j0 = Math.floor(Math.min(sg.az, sg.bz) / cell);
+    const j1 = Math.floor(Math.max(sg.az, sg.bz) / cell);
+    for (let i = i0; i <= i1; i++)
+      for (let j = j0; j <= j1; j++) {
+        const k = `${i},${j}`;
+        if (!grid.has(k)) grid.set(k, []);
+        grid.get(k).push(sg);
+      }
+  };
+  for (const s of level.sections) {
+    for (const r of s.routes) {
+      r.segments.forEach((seg, si) => {
+        for (let i = 1; i < seg.length; i++) {
+          const [a, b] = [seg[i - 1], seg[i]];
+          add({ ax: a.x, az: a.z, bx: b.x, bz: b.z, ay: a.y, by: b.y, w: (a.w + b.w) / 2, carve: !!(a.carve && b.carve) });
+        }
+        // breaks (jump gaps, platforms) are carved valleys between two segments
+        if (si < r.segments.length - 1) {
+          const a = seg[seg.length - 1];
+          const b = r.segments[si + 1][0];
+          add({ ax: a.x, az: a.z, bx: b.x, bz: b.z, ay: Math.min(a.y, b.y), by: Math.min(a.y, b.y), w: 10, carve: true, gap: true });
+        }
+      });
+    }
+  }
+  return {
+    near(x, z, radius) {
+      const out = [];
+      const n = Math.ceil(radius / cell);
+      const ci = Math.floor(x / cell);
+      const cj = Math.floor(z / cell);
+      const seen = new Set();
+      for (let i = ci - n; i <= ci + n; i++)
+        for (let j = cj - n; j <= cj + n; j++)
+          for (const sg of grid.get(`${i},${j}`) ?? []) {
+            if (seen.has(sg)) continue;
+            seen.add(sg);
+            const dx = sg.bx - sg.ax;
+            const dz = sg.bz - sg.az;
+            const L2 = dx * dx + dz * dz || 1;
+            const t = Math.max(0, Math.min(1, ((x - sg.ax) * dx + (z - sg.az) * dz) / L2));
+            const d = Math.hypot(sg.ax + dx * t - x, sg.az + dz * t - z);
+            if (d <= radius) out.push({ sg, d, y: sg.ay + (sg.by - sg.ay) * t });
+          }
+      return out;
+    },
+  };
+}
+
+/**
+ * Terrain heightfield (spec §12): natural hills, pressed into valleys beside the trails,
+ * ridge embankments carrying the trails, gentle pads at the plazas, deep cuts under
+ * bridges / gaps / platforms. heights[r * cols + c], r along z, c along x.
+ */
+export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL.terrainMargin) {
   const noise = createNoise(level.terrainSeed);
-  const idx = roadIndex(level, 16);
+  const idx = segmentIndex(level);
   const b = level.bounds;
   const minX = b.minX - margin;
   const minZ = b.minZ - margin;
   const cols = Math.ceil((b.maxX - b.minX + 2 * margin) / cellSize) + 1;
   const rows = Math.ceil((b.maxZ - b.minZ + 2 * margin) / cellSize) + 1;
   const heights = new Float32Array(cols * rows);
-  const base = level.water;
+  const L = LEVEL;
+  const R = 42;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const x = minX + c * cellSize;
       const z = minZ + r * cellSize;
-      let h = base - 6 + (noise(x / 90, z / 90, 4) + 0.35) * 55;
-      // every road point caps the terrain with a cone: deep under the road, rising 0.9 m per m away
-      for (const { p, d } of idx.within(x, z, 70)) {
-        const cap = p.y - LEVEL.terrainBelow - 3 + Math.max(0, d - 20) * 0.9;
-        if (cap < h) h = cap;
+      let h = level.water - 6 + (noise(x / 90, z / 90, 4) + 0.35) * 55;
+      let emb = -Infinity;
+      let cut = Infinity;
+      let nearest = null;
+      for (const q of idx.near(x, z, R)) {
+        const { sg, d, y } = q;
+        if (sg.carve) {
+          cut = Math.min(cut, y - L.carveDepth + Math.max(0, d - (sg.w / 2 + 2)) * 1.4);
+          continue;
+        }
+        h = Math.min(h, y - L.terrainBelow + Math.max(0, d - 14) * 0.9); // valley beside the ridge
+        if (!nearest || d < nearest.d) nearest = q;
       }
-      heights[r * cols + c] = h;
+      // the ridge follows the nearest trail only (a max over all would spill a crest onto a descending trail)
+      if (nearest) emb = nearest.y - 0.12 - Math.max(0, nearest.d - (nearest.sg.w / 2 + 0.3)) * L.ridgeSlope;
+      for (const p of level.plazas) {
+        const dx = Math.max(0, Math.abs(x - p.x) - p.w / 2);
+        const dz = Math.max(0, Math.abs(z - p.z) - p.l / 2);
+        const d = Math.hypot(dx, dz);
+        if (d > R) continue;
+        h = Math.min(h, p.y - L.terrainBelow + Math.max(0, d - 20) * 0.9);
+        emb = Math.max(emb, p.y - 0.12 - d * L.plazaSlope);
+      }
+      let v = Math.min(Math.max(h, emb), cut);
+      // never carve away the ground right under a normal trail (bridge abutments)
+      if (nearest && nearest.d <= nearest.sg.w / 2 + 0.3) v = Math.max(v, emb);
+      heights[r * cols + c] = v;
     }
   }
   return { minX, minZ, cols, rows, cellSize, heights, heightAt: (x, z) => sampleGrid(heights, cols, rows, minX, minZ, cellSize, x, z) };
@@ -248,25 +398,4 @@ export function toMapData(level) {
       })),
     ),
   };
-}
-
-/** Low guard walls around each plaza, open only where routes leave / arrive. */
-export function plazaWalls(level, h = 0.45, t = 0.3) {
-  const walls = [];
-  const openingsAt = (sectionIndex) => level.sections[sectionIndex]?.routes.map((r) => [r.x - W / 2 - 2.5, r.x + W / 2 + 2.5]) ?? [];
-  const edge = (p, z, openings) => {
-    let x = p.x - p.w / 2;
-    const end = p.x + p.w / 2;
-    for (const [a, b] of [...openings].sort((u, v) => u[0] - v[0])) {
-      if (a > x) walls.push({ x: (x + a) / 2, y: p.y + h, z, hx: (a - x) / 2, hy: h, hz: t });
-      x = Math.max(x, b);
-    }
-    if (end > x) walls.push({ x: (x + end) / 2, y: p.y + h, z, hx: (end - x) / 2, hy: h, hz: t });
-  };
-  for (const p of level.plazas) {
-    edge(p, p.z + p.l / 2 - t, openingsAt(p.index));
-    edge(p, p.z - p.l / 2 + t, openingsAt(p.index - 1));
-    for (const s of [-1, 1]) walls.push({ x: p.x + s * (p.w / 2 - t), y: p.y + h, z: p.z, hx: t, hy: h, hz: p.l / 2 });
-  }
-  return walls;
 }

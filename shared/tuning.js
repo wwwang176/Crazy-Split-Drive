@@ -25,7 +25,7 @@ export const TUNING = {
   // chassis
   mass: 1000,
   wheelRadius: 0.4,
-  linearDamping: 0.12,
+  linearDamping: 0.05,
   angularDamping: 0.6,
   suspensionRest: 0.35,
   suspensionStiffness: 30,

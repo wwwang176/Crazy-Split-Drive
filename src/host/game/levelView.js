@@ -160,6 +160,11 @@ export function createLevelView(scene, level, phys) {
       const arm = add(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, d.arm, 6), postMat), true);
       o.arm = arm;
     }
+    if (o.kind === 'elevator') {
+      const sign = textSprite('停住就會上升', 0xffcc33, 512);
+      sign.position.set(d.x, d.y1 + 4, d.z);
+      root.add(sign);
+    }
     if (o.kind === 'seesaw') {
       const pivot = add(new THREE.Mesh(new THREE.CylinderGeometry(0.5, 1.2, d.y + 1.5, 8), postMat), true);
       pivot.position.set(d.x, d.y - (d.y + 1.5) / 2, d.z);
@@ -244,7 +249,7 @@ export function createLevelView(scene, level, phys) {
           const d = o.def;
           const top = new THREE.Vector3(d.x, d.y + d.pivotH, d.z);
           o.arm.position.set((top.x + p.x) / 2, (top.y + p.y) / 2, d.z);
-          o.arm.rotation.z = -(o.phi ?? 0);
+          o.arm.rotation.z = o.phi ?? 0;
         }
       }
     },
@@ -266,21 +271,21 @@ function nearRoad(level, x, z) {
   return false;
 }
 
-function textSprite(text, color) {
+function textSprite(text, color, width = 256) {
   const c = document.createElement('canvas');
-  c.width = 256;
+  c.width = width;
   c.height = 96;
   const g = c.getContext('2d');
   g.fillStyle = '#000a';
-  g.fillRect(0, 0, 256, 96);
+  g.fillRect(0, 0, width, 96);
   g.fillStyle = `#${color.toString(16).padStart(6, '0')}`;
   g.font = '900 64px sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(text, 128, 52);
+  g.fillText(text, width / 2, 52);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t }));
-  s.scale.set(8, 3, 1);
+  s.scale.set((8 * width) / 256, 3, 1);
   return s;
 }

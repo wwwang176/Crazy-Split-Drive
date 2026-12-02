@@ -136,16 +136,16 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
         return tCap + (dist - dCap) / 8;
       };
       const t0 = phys.time();
-      const enter = tAt(d.s - d.radius - 2.3 - sNow);
-      const exit = tAt(d.s + d.radius + 2.3 - sNow);
+      const enter = tAt(d.s - d.radius - 3 - sNow);
+      const exit = tAt(d.s + d.radius + 3 - sNow);
       let clear = true;
-      for (let k = 0; k <= 12; k++) {
-        const tt = t0 + Math.max(0, enter) + ((exit - Math.max(0, enter)) * k) / 12;
+      for (let k = 0; k <= 20; k++) {
+        const tt = t0 + Math.max(0, enter) + ((exit - Math.max(0, enter)) * k) / 20;
         const phi = d.maxAngle * Math.sin(2 * Math.PI * (tt / d.period + d.phase));
-        if (Math.abs(d.arm * Math.sin(phi)) < d.radius + 1.3) clear = false;
+        if (Math.abs(d.arm * Math.sin(phi)) < d.radius + 2.4) clear = false; // truck + stacked boxes are wide and tall
       }
-      if (clear && enter < 2.5) committed.add(o);
-      else if (!clear) target = sNow > d.s - 9 ? 0 : 4;
+      if (clear && enter < 2) committed.add(o);
+      else if (!clear) target = sNow > d.s - 10 ? 0 : 4;
     }
     const v0 = Math.max(0, car.speed());
     const tAt = (dist) => {
@@ -178,9 +178,9 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
         for (let a = 0; a < 3; a++) {
           const th = spinnerAngle(d, tt) + (a * 2 * Math.PI) / 3;
           const [ux, uz] = [Math.sin(th), Math.cos(th)];
-          for (const [cx, cz] of [[lane - 1, lz - 2.1], [lane + 1, lz - 2.1], [lane - 1, lz + 2.1], [lane + 1, lz + 2.1], [lane - 1, lz], [lane + 1, lz]]) {
+          for (const [cx, cz] of [[lane - 1.1, lz - 2.4], [lane + 1.1, lz - 2.4], [lane - 1.1, lz + 2.4], [lane + 1.1, lz + 2.4], [lane - 1.1, lz], [lane + 1.1, lz]]) {
             const along = cx * ux + cz * uz;
-            if (along > 0.9 && along < d.arm + 0.4 && Math.abs(cx * uz - cz * ux) < 0.7) return true;
+            if (along > 0.7 && along < d.arm + 0.8 && Math.abs(cx * uz - cz * ux) < 1.1) return true;
           }
         }
         return false;

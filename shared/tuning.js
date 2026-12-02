@@ -27,15 +27,9 @@ export const TUNING = {
   wheelRadius: 0.4,
   linearDamping: 0.05,
   angularDamping: 0.6,
-  suspensionRest: 0.35,
-  suspensionStiffness: 30,
+  suspensionRest: 0.6, // soft springs need a longer rest length to keep the ride height (0.85 m)
+  suspensionStiffness: 8, // soft enough that the body leans ≈7° in a turn (pure physics, spec §16)
   frictionSlip: 2.2,
   sideFrictionStiffness: 1,
-  comDrop: 0.45,
-  // body lean in turns (spec §16): target angle per m/s² of sideways acceleration, capped
-  leanPerAccel: 0.06, // rad per m/s² of sideways acceleration
-  leanMax: 0.115, // rad: the truck shows 7° in a turn (springs add ≈0.4°)
-  leanStiffness: 200000, // N·m per rad (Rapier's suspension resists roll hard; lower gains barely lean)
-  leanDamping: 25000, // N·m per rad/s
-  leanSmooth: 0.15, // s: the target lean follows the turn this smoothly
+  comDrop: 0, // centre of mass at the body centre: lower kills the lean, higher rolls the truck over
 };

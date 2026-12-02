@@ -165,6 +165,7 @@ export function createLevelPhysics(R, world, level, opts = {}) {
 
 const SPAN_CLEAR = 3; // m before an obstacle when a reset would land in it (nose stays off the piece)
 const SWITCH_SECS = 0.5; // grounded this long on another trail before it counts as the trail driven
+const BACK_DIST = 15; // m driven back along a route before a reset faces that way
 
 /**
  * Tracks the trail the car is on. Sticky: at crossings and where trails overlap it keeps the
@@ -239,9 +240,12 @@ export function createTracker(level) {
         const mine = c.get(st.route);
         const s = mine && routes[st.route].pts[mine.pi].s;
         if (mine && Math.abs(s - st.s) < 15) {
-          const f = facing(st.route, mine.pi);
-          if (f) st.dir = f;
-          else if (heading == null && Math.abs(s - st.s) > 0.5) st.dir = Math.sign(s - st.s);
+          // a reset faces forward along the route unless the team has really been driving back the way
+          // they came (more than BACK_DIST metres): being spun round by an obstacle does not count
+          const f = heading == null ? (Math.abs(s - st.s) > 0.5 ? Math.sign(s - st.s) : 0) : facing(st.route, mine.pi);
+          if (f < 0 && s < st.s) st.back += st.s - s;
+          else if (f > 0) st.back = 0;
+          st.dir = st.back > BACK_DIST ? -1 : 1;
           st.s = s;
           pending = null;
           return;
@@ -254,13 +258,14 @@ export function createTracker(level) {
       const pi = c.get(k).pi;
       const s = routes[k].pts[pi].s;
       if (st.route == null) {
-        st = { route: k, s, dir: facing(k, pi) || 1 };
+        st = { route: k, s, dir: 1, back: 0 };
         return;
       }
       if (!pending || pending.k !== k) pending = { k, t: 0, s0: s };
       pending.t += dt;
       if (pending.t >= SWITCH_SECS) {
-        st = { route: k, s, dir: facing(k, pi) || (s >= pending.s0 ? 1 : -1) };
+        const back = (heading == null ? s < pending.s0 : facing(k, pi) < 0) ? Math.abs(s - pending.s0) : 0;
+        st = { route: k, s, dir: back > BACK_DIST ? -1 : 1, back };
         pending = null;
       }
     },

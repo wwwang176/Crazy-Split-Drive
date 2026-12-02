@@ -344,10 +344,9 @@ export function createLevelView(scene, level, phys) {
   add(trunks, false, false);
 
   return {
-    sync() {
+    sync(pose = (b) => ({ p: b.translation(), q: b.rotation() })) {
       for (const { o, mesh } of mirrors) {
-        const p = o.body.translation();
-        const q = o.body.rotation();
+        const { p, q } = pose(o.body);
         mesh.position.set(p.x, p.y, p.z);
         mesh.quaternion.set(q.x, q.y, q.z, q.w);
         if (o.barrel) {

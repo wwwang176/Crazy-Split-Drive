@@ -73,8 +73,6 @@ export function createCar(R, world, { pos = { x: 0, y: 1, z: 0 }, yaw = 0 } = {}
     dt: dt0,
     steer: 0,
     gripFn: null, // (groundCollider) → friction multiplier (gravel < 1)
-    leanWant: 0, // smoothed target body roll (rad)
-    airTime: 0, // s with no wheel on the ground
     lastOut: { driveForce: 0, brakeForce: 0, events: [] },
 
     speed() {
@@ -97,37 +95,6 @@ export function createCar(R, world, { pos = { x: 0, y: 1, z: 0 }, yaw = 0 } = {}
         if (car.gripFn) vehicle.setWheelFrictionSlip(i, T.frictionSlip * car.gripFn(vehicle.wheelGroundObject(i)));
       }
       vehicle.updateVehicle(dt);
-      // body roll (spec §16): the body leans toward the outside of a turn by an angle that grows with
-      // the sideways acceleration (capped); a damped spring torque holds it there, so it never tips over.
-      // The target is smoothed, and the torque only lets go when the truck is properly airborne: switching
-      // it off whenever an inside wheel lifted made the body bounce between 2° and 10° several times a second.
-      if (T.leanPerAccel) {
-        const q = body.rotation();
-        const fwd = { x: 2 * (q.x * q.z + q.w * q.y), y: 2 * (q.y * q.z - q.w * q.x), z: 1 - 2 * (q.x * q.x + q.y * q.y) };
-        const roll = Math.asin(Math.max(-1, Math.min(1, 2 * (q.x * q.y + q.w * q.z)))); // + : the car's +x side up
-        const av = body.angvel();
-        const rollRate = av.x * fwd.x + av.y * fwd.y + av.z * fwd.z;
-        const aLat = speed * av.y; // v · yaw rate
-        const raw = Math.max(-T.leanMax, Math.min(T.leanMax, T.leanPerAccel * aLat));
-        car.leanWant += (raw - car.leanWant) * Math.min(1, dt / T.leanSmooth);
-        // lean is measured against the ground under the wheels, not against level: on a side slope the
-        // truck lies on the slope (holding it level lifted the wheels on the low side off the ground)
-        const touching = [0, 1, 2, 3].filter((i) => vehicle.wheelIsInContact(i));
-        car.airTime = touching.length === 0 ? car.airTime + dt : 0;
-        if (touching.length >= 2 && car.airTime < 0.15) {
-          const n = { x: 0, y: 0, z: 0 };
-          for (const i of touching) {
-            const w = vehicle.wheelContactNormal(i);
-            if (w) [n.x, n.y, n.z] = [n.x + w.x, n.y + w.y, n.z + w.z];
-          }
-          // the ground's own sideways tilt along the truck: the slope of (n × forward), the ground's "right"
-          const rg = { x: n.y * fwd.z - n.z * fwd.y, y: n.z * fwd.x - n.x * fwd.z, z: n.x * fwd.y - n.y * fwd.x };
-          const len = Math.hypot(rg.x, rg.y, rg.z) || 1;
-          const groundRoll = Math.asin(Math.max(-1, Math.min(1, rg.y / len)));
-          const k = (T.leanStiffness * (groundRoll + car.leanWant - roll) - T.leanDamping * rollRate) * dt;
-          body.applyTorqueImpulse({ x: fwd.x * k, y: fwd.y * k, z: fwd.z * k }, true);
-        } else if (car.airTime >= 0.15) car.leanWant = 0;
-      }
       car.lastOut = out;
       return out.events;
     },
@@ -176,7 +143,7 @@ export function createCar(R, world, { pos = { x: 0, y: 1, z: 0 }, yaw = 0 } = {}
 /** Fixed-step driver: call with real elapsed seconds; runs fn(dt) zero or more times. */
 export function fixedStepper(step = 1 / 60, maxSteps = 5) {
   let acc = 0;
-  return (elapsed, fn) => {
+  const run = (elapsed, fn) => {
     acc = Math.min(acc + elapsed, step * maxSteps);
     let n = 0;
     while (acc >= step) {
@@ -186,4 +153,7 @@ export function fixedStepper(step = 1 / 60, maxSteps = 5) {
     }
     return n;
   };
+  /** How far the clock has run into the next (not yet simulated) step, 0..1: for render interpolation. */
+  run.alpha = () => acc / step;
+  return run;
 }

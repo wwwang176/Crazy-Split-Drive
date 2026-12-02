@@ -10,6 +10,7 @@ import { createScene } from './game/scene.js';
 import { createCarView, createCargoView } from './game/carView.js';
 import { createCargo } from './game/cargo.js';
 import { createCar, createWorld, fixedStepper } from './game/vehicle.js';
+import { createInterpolator, yawOf } from './game/interp.js';
 import { buildLevelFor } from './game/levels.js';
 
 await RAPIER.init();
@@ -52,6 +53,8 @@ const audio = createAudio();
 const inputs = new InputBoard();
 const gfx = createScene(document.getElementById('scene'));
 const stepper = fixedStepper(1 / 60);
+const interp = createInterpolator();
+const movingBodies = () => [game.car.body, ...game.cargo.boxes.map((b) => b.body), ...game.level.bodies()];
 
 let view = null;
 let qrFor = null;
@@ -160,6 +163,8 @@ function startLevel(run) {
   game.carView.sync(game.car);
   game.cargo = createCargo(RAPIER, game.world, game.car);
   game.cargoView = createCargoView(gfx.scene, game.cargo);
+  interp.clear();
+  interp.capture(movingBodies());
   gfx.follow(sp.pos, sp.yaw, 0, true);
   inputs.releaseAll();
   sock.send({ t: MSG.HOST_MAP, map: game.level.mapData });
@@ -190,6 +195,7 @@ function doReset(text) {
   const aboard = game.cargo.onBoard(); // boxes that fell out stay where they are
   game.car.place(sp.pos, sp.yaw);
   game.cargo.stack(aboard);
+  interp.capture(movingBodies()); // no blending across the teleport
   game.fallSince = 0;
   gfx.follow(sp.pos, sp.yaw, 0, true);
   toast(text);
@@ -226,6 +232,7 @@ function frame(t) {
       game.pendingShifts.up += s.up;
       game.pendingShifts.down += s.down;
       stepper(dt, (h) => {
+        interp.capture(movingBodies());
         const events = game.car.update(h, controls, game.pendingShifts, view?.run?.clutch);
         game.pendingShifts = { up: 0, down: 0 };
         for (const e of events) if (e === 'grind') onGrind();
@@ -238,11 +245,14 @@ function frame(t) {
     } else {
       inputs.takeShifts();
     }
-    game.carView.sync(game.car);
-    game.cargoView.sync();
-    game.level.syncView();
+    interp.setAlpha(game.running ? stepper.alpha() : 1);
+    const pose = (b) => interp.pose(b);
+    game.carView.sync(game.car, pose);
+    game.cargoView.sync(pose);
+    game.level.syncView(pose);
     const p = game.car.position();
-    gfx.follow(p, game.car.yaw(), dt);
+    const drawn = pose(game.car.body); // the camera follows the car as drawn, not the raw physics pose
+    gfx.follow(drawn.p, yawOf(drawn.q), dt);
     if (DEBUG && window.__freecam) {
       // debug: look at the level from anywhere ({pos, look} in world coordinates)
       gfx.camera.position.set(...window.__freecam.pos);

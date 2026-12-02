@@ -50,9 +50,8 @@ export function createCarView(scene) {
 
   return {
     group,
-    sync(car) {
-      const p = car.body.translation();
-      const q = car.body.rotation();
+    sync(car, pose = (b) => ({ p: b.translation(), q: b.rotation() })) {
+      const { p, q } = pose(car.body);
       group.position.set(p.x, p.y, p.z);
       group.quaternion.set(q.x, q.y, q.z, q.w);
       car.wheels().forEach((info, i) => {
@@ -92,10 +91,9 @@ export function createCargoView(scene, cargo) {
   scene.add(group);
   return {
     group,
-    sync() {
+    sync(pose = (b) => ({ p: b.translation(), q: b.rotation() })) {
       cargo.boxes.forEach((b, i) => {
-        const p = b.body.translation();
-        const q = b.body.rotation();
+        const { p, q } = pose(b.body);
         meshes[i].position.set(p.x, p.y, p.z);
         meshes[i].quaternion.set(q.x, q.y, q.z, q.w);
       });

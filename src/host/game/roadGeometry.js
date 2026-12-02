@@ -1,0 +1,79 @@
+// Turns a road segment (centreline points with width) into triangle arrays.
+// Pure JS: used for the Rapier trimesh collider and the Three.js mesh.
+export const ROAD_THICKNESS = 1.4;
+
+function frames(seg) {
+  return seg.map((p, i) => {
+    const a = seg[Math.max(0, i - 1)];
+    const b = seg[Math.min(seg.length - 1, i + 1)];
+    let tx = b.x - a.x;
+    let tz = b.z - a.z;
+    const len = Math.hypot(tx, tz) || 1;
+    tx /= len;
+    tz /= len;
+    const nx = tz; // left normal (+x when heading +z)
+    const nz = -tx;
+    const h = p.w / 2;
+    return {
+      L: [p.x + nx * h, p.y, p.z + nz * h],
+      R: [p.x - nx * h, p.y, p.z - nz * h],
+    };
+  });
+}
+
+/** Top surface: {positions, uvs, indices}. u across (0 left → 1 right), v = metres / 8. */
+export function roadTop(seg) {
+  const f = frames(seg);
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  let dist = 0;
+  f.forEach((fr, i) => {
+    if (i) dist += Math.hypot(seg[i].x - seg[i - 1].x, seg[i].z - seg[i - 1].z);
+    positions.push(...fr.L, ...fr.R);
+    uvs.push(0, dist / 8, 1, dist / 8);
+    if (i) {
+      const l0 = (i - 1) * 2;
+      const r0 = l0 + 1;
+      const l1 = i * 2;
+      const r1 = l1 + 1;
+      indices.push(l0, r0, l1, r0, r1, l1);
+    }
+  });
+  return { positions, uvs, indices };
+}
+
+/** Sides, bottom and end caps of the road slab. */
+export function roadSkirt(seg, thickness = ROAD_THICKNESS) {
+  const f = frames(seg);
+  const positions = [];
+  const indices = [];
+  const quad = (a, b, c, d) => {
+    const i = positions.length / 3;
+    positions.push(...a, ...b, ...c, ...d);
+    indices.push(i, i + 1, i + 2, i, i + 2, i + 3);
+  };
+  const down = (v) => [v[0], v[1] - thickness, v[2]];
+  for (let i = 1; i < f.length; i++) {
+    const [a, b] = [f[i - 1], f[i]];
+    quad(a.L, b.L, down(b.L), down(a.L));
+    quad(b.R, a.R, down(a.R), down(b.R));
+    quad(down(a.L), down(b.L), down(b.R), down(a.R));
+  }
+  const s = f[0];
+  const e = f[f.length - 1];
+  quad(s.R, s.L, down(s.L), down(s.R));
+  quad(e.L, e.R, down(e.R), down(e.L));
+  return { positions, indices };
+}
+
+/** Merge top + skirt for a collider. */
+export function roadCollider(seg) {
+  const t = roadTop(seg);
+  const k = roadSkirt(seg);
+  const base = t.positions.length / 3;
+  return {
+    vertices: new Float32Array([...t.positions, ...k.positions]),
+    indices: new Uint32Array([...t.indices, ...k.indices.map((i) => i + base)]),
+  };
+}

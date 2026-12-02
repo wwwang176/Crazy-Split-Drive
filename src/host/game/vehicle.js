@@ -60,6 +60,7 @@ export function createCar(R, world, { pos = { x: 0, y: 1, z: 0 }, yaw = 0 } = {}
     vehicle,
     dt: dt0,
     steer: 0,
+    gripFn: null, // (groundCollider) → friction multiplier (gravel < 1)
     lastOut: { driveForce: 0, brakeForce: 0, events: [] },
 
     speed() {
@@ -79,6 +80,7 @@ export function createCar(R, world, { pos = { x: 0, y: 1, z: 0 }, yaw = 0 } = {}
         vehicle.setWheelEngineForce(i, out.driveForce / 4);
         vehicle.setWheelBrake(i, out.brakeForce);
         if (i < 2) vehicle.setWheelSteering(i, -car.steer);
+        if (car.gripFn) vehicle.setWheelFrictionSlip(i, T.frictionSlip * car.gripFn(vehicle.wheelGroundObject(i)));
       }
       vehicle.updateVehicle(dt);
       car.lastOut = out;

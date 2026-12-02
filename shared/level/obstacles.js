@@ -101,7 +101,7 @@ export const OBSTACLES = {
       gap: ext === 'max' ? 9 : ext === 'min' ? 6 : rng.range(6, 9),
     }),
     build({ rise, gap }) {
-      const up = 14;
+      const up = 18; // y = rise·t² → launches at ~16° (slope 2·rise/up)
       const drop = 1;
       const land = 6;
       const yLand = rise - drop;
@@ -113,7 +113,7 @@ export const OBSTACLES = {
       return {
         length: z4,
         segments: [
-          run(0, z1, (t) => ({ y: rise * smooth(t), steep: true })),
+          run(0, z1, (t) => ({ y: rise * t * t, steep: true })),
           [...straight(z2, z3, yLand, { steep: true }).slice(0, -1), ...run(z3, z4, (t) => ({ y: yLand * (1 - smooth(t)) }))],
         ],
         objects: [],
@@ -167,12 +167,13 @@ export const OBSTACLES = {
 
   sweeper: {
     params: (rng, ext) => ({
+      flip: rng.chance(0.5) ? 1 : -1,
       bars: ext === 'max' ? 3 : ext === 'min' ? 1 : rng.int(1, 3),
       period: ext === 'min' ? 3 : ext === 'max' ? 5 : rng.range(3, 5),
       phase: rng.next(),
     }),
-    build({ bars, period, phase }) {
-      const w = 10;
+    build({ bars, period, phase, flip }) {
+      const w = 11; // bar half-length 1.75, travel ±3.75 → a 7 m lane is free half the time
       const L = 18 + bars * 10;
       return {
         length: L,
@@ -189,6 +190,7 @@ export const OBSTACLES = {
           x: 0,
           y: 0,
           roadW: w,
+          side: (i % 2 ? -1 : 1) * flip, // each bar sweeps one half (+ 1 m over the middle): weave through
           period: period * (1 + 0.15 * i),
           phase: (phase + i * 0.37) % 1,
         })),

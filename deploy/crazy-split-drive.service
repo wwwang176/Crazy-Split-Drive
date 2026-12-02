@@ -1,0 +1,16 @@
+[Unit]
+Description=Crazy Split Drive party game
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/crazy-split-drive
+ExecStart=/usr/bin/node server/index.js
+Restart=always
+RestartSec=2
+Environment=NODE_ENV=production
+Environment=PORT=8081
+EnvironmentFile=-/opt/crazy-split-drive/.env
+
+[Install]
+WantedBy=multi-user.target

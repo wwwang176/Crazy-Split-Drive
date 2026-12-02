@@ -15,32 +15,35 @@ export function createMapView(canvas) {
     draw();
   }
 
+  // Schematic: a window of ~260 m that follows the car; x stretched to the full width
+  // so parallel routes are easy to tell apart.
+  const WINDOW = 260;
   function transform() {
     const b = map.bounds;
-    const pad = 28 * (canvas.width / canvas.getBoundingClientRect().width || 1);
+    const dpr = canvas.width / (canvas.getBoundingClientRect().width || 1);
+    const pad = 26 * dpr;
     const w = canvas.width - pad * 2;
     const h = canvas.height - pad * 2;
-    const sx = w / Math.max(1, b.maxX - b.minX);
-    const sz = h / Math.max(1, b.maxZ - b.minZ);
-    const s = Math.min(sx, sz);
-    const cx = canvas.width / 2;
-    const cy = canvas.height / 2;
+    const span = Math.min(WINDOW, b.maxZ - b.minZ);
+    const carZ = car?.z ?? b.minZ;
+    const zMin = Math.max(b.minZ, Math.min(b.maxZ - span, carZ - 50));
+    const sx = w / Math.max(1, b.maxX - b.minX + 6);
+    const sz = h / span;
     const mx = (b.minX + b.maxX) / 2;
-    const mz = (b.minZ + b.maxZ) / 2;
-    return { s, px: (x) => cx - (x - mx) * s, py: (z) => cy - (z - mz) * s };
+    return { s: Math.min(sx, sz * 3), sx, sz, px: (x) => canvas.width / 2 - (x - mx) * sx, py: (z) => canvas.height - pad - (z - zMin) * sz };
   }
 
   function draw() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (!map) return;
-    const { s, px, py } = transform();
+    const { sx, sz, px, py } = transform();
     const unit = canvas.width / 360;
     // routes
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     for (const r of map.routes) {
       ctx.strokeStyle = '#c9cfdf';
-      ctx.lineWidth = Math.max(4 * unit, (r.width ?? 8) * s);
+      ctx.lineWidth = Math.max(5 * unit, (r.width ?? 8) * sx * 0.8);
       for (const seg of r.segments) {
         ctx.beginPath();
         seg.forEach(([x, z], i) => (i ? ctx.lineTo(px(x), py(z)) : ctx.moveTo(px(x), py(z))));
@@ -50,8 +53,8 @@ export function createMapView(canvas) {
     // plazas
     for (const p of map.plazas) {
       ctx.fillStyle = p.kind === 'finish' ? '#ffcc33' : p.kind === 'start' ? '#4da3ff' : '#4cd480';
-      const w = p.w * s;
-      const l = Math.max(p.l * s, 10 * unit);
+      const w = p.w * sx;
+      const l = Math.max(p.l * sz, 16 * unit);
       ctx.fillRect(px(p.x) - w / 2, py(p.z) - l / 2, w, l);
       ctx.fillStyle = '#111';
       ctx.font = `900 ${Math.round(13 * unit)}px sans-serif`;

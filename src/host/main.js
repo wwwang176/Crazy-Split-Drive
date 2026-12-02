@@ -154,6 +154,7 @@ function startLevel(run) {
   game.fallSince = 0;
   const sp = game.level.spawn(game.checkpoint);
   game.car = createCar(RAPIER, game.world, sp);
+  game.car.gripFn = game.level.gripFor;
   game.carView = createCarView(gfx.scene);
   game.carView.sync(game.car);
   gfx.follow(sp.pos, sp.yaw, 0, true);

@@ -1,4 +1,5 @@
-import { createReadStream, statSync } from 'node:fs';
+import { createReadStream, readFileSync, statSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { extname, resolve, sep } from 'node:path';
 
 const MIME = {
@@ -12,7 +13,10 @@ const MIME = {
   '.woff2': 'font/woff2',
 };
 
-function sendFile(res, file) {
+const gzCache = new Map(); // file → {mtime, buf}
+const GZIP = new Set(['.js', '.css', '.html', '.json', '.svg', '.wasm']);
+
+function sendFile(res, file, req) {
   let st;
   try {
     st = statSync(file);
@@ -21,6 +25,18 @@ function sendFile(res, file) {
   }
   if (!st || !st.isFile()) return notFound(res);
   const ext = extname(file);
+  if (GZIP.has(ext) && /gzip/.test(req?.headers['accept-encoding'] ?? '')) {
+    let c = gzCache.get(file);
+    if (!c || c.mtime !== st.mtimeMs) gzCache.set(file, (c = { mtime: st.mtimeMs, buf: gzipSync(readFileSync(file)) }));
+    res.writeHead(200, {
+      'content-type': MIME[ext] ?? 'application/octet-stream',
+      'content-encoding': 'gzip',
+      'content-length': c.buf.length,
+      vary: 'accept-encoding',
+      'cache-control': ext === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable',
+    });
+    return res.end(c.buf);
+  }
   res.writeHead(200, {
     'content-type': MIME[ext] ?? 'application/octet-stream',
     'content-length': st.size,
@@ -46,9 +62,9 @@ export function serveStatic(req, res, distDir) {
     res.writeHead(302, { location: '/host' });
     return res.end();
   }
-  if (path === '/host' || path === '/host/') return sendFile(res, resolve(root, 'host.html'));
-  if (/^\/r\/[A-Za-z0-9]{1,8}\/?$/.test(path)) return sendFile(res, resolve(root, 'play.html'));
+  if (path === '/host' || path === '/host/') return sendFile(res, resolve(root, 'host.html'), req);
+  if (/^\/r\/[A-Za-z0-9]{1,8}\/?$/.test(path)) return sendFile(res, resolve(root, 'play.html'), req);
   const file = resolve(root, '.' + path);
   if (!file.startsWith(root + sep)) return notFound(res);
-  return sendFile(res, file);
+  return sendFile(res, file, req);
 }

@@ -5,6 +5,8 @@ import { TUNING as T } from '../../../shared/tuning.js';
 // +steering turns toward +x. Behind the car looking +z, screen-right is −x,
 // so the "right" button means negative Rapier steering.
 export const CAR = { halfW: 0.95, halfH: 0.35, halfL: 2.1, wheelX: 0.85, wheelZ: 1.4, wheelY: -0.15 };
+/** The truck bed in chassis coordinates (inside the walls). */
+export const BED = { minX: -0.83, maxX: 0.83, minZ: -1.98, maxZ: -0.32, floorY: CAR.halfH + 0.04, wallTop: CAR.halfH + 0.49 };
 
 export function createWorld(R) {
   const world = new R.World({ x: 0, y: -9.81, z: 0 });
@@ -38,6 +40,16 @@ export function createCar(R, world, { pos = { x: 0, y: 1, z: 0 }, yaw = 0 } = {}
       .setFriction(0.3),
     body,
   );
+  // pickup truck (spec §16): cab in front, open bed behind with low walls; massless shapes on the
+  // chassis so the driving feel stays as tuned
+  const part = (hx, hy, hz, x, y, z, friction = 0.3) =>
+    world.createCollider(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setDensity(0).setFriction(friction), body);
+  const B = BED;
+  part(CAR.halfW - 0.05, 0.45, 0.75, 0, CAR.halfH + 0.45, 0.45); // cab
+  part((B.maxX - B.minX) / 2, 0.02, (B.maxZ - B.minZ) / 2, 0, B.floorY - 0.02, (B.minZ + B.maxZ) / 2, 0.9); // bed floor (grippy)
+  const wallH = (B.wallTop - B.floorY) / 2;
+  for (const sx of [-1, 1]) part(0.06, wallH, (B.maxZ - B.minZ) / 2, sx * (B.maxX + 0.06), B.floorY + wallH, (B.minZ + B.maxZ) / 2);
+  part(B.maxX + 0.12, wallH, 0.06, 0, B.floorY + wallH, B.minZ - 0.06); // tailgate
   const vehicle = world.createVehicleController(body);
   vehicle.indexUpAxis = 1;
   vehicle.setIndexForwardAxis = 2;
@@ -83,6 +95,22 @@ export function createCar(R, world, { pos = { x: 0, y: 1, z: 0 }, yaw = 0 } = {}
         if (car.gripFn) vehicle.setWheelFrictionSlip(i, T.frictionSlip * car.gripFn(vehicle.wheelGroundObject(i)));
       }
       vehicle.updateVehicle(dt);
+      // body roll (spec §16): the body leans toward the outside of a turn by an angle that grows with
+      // the sideways acceleration (capped); a damped spring torque holds it there, so it never tips over
+      if (T.leanPerAccel) {
+        const q = body.rotation();
+        const fwd = { x: 2 * (q.x * q.z + q.w * q.y), y: 2 * (q.y * q.z - q.w * q.x), z: 1 - 2 * (q.x * q.x + q.y * q.y) };
+        const roll = Math.asin(Math.max(-1, Math.min(1, 2 * (q.x * q.y + q.w * q.z)))); // + : the car's +x side up
+        const av = body.angvel();
+        const rollRate = av.x * fwd.x + av.y * fwd.y + av.z * fwd.z;
+        const aLat = speed * av.y; // v · yaw rate
+        const want = Math.max(-T.leanMax, Math.min(T.leanMax, T.leanPerAccel * aLat));
+        const grounded = [0, 1, 2, 3].filter((i) => vehicle.wheelIsInContact(i)).length >= 3;
+        if (grounded) {
+          const k = (T.leanStiffness * (want - roll) - T.leanDamping * rollRate) * dt;
+          body.applyTorqueImpulse({ x: fwd.x * k, y: fwd.y * k, z: fwd.z * k }, true);
+        }
+      }
       car.lastOut = out;
       return out.events;
     },

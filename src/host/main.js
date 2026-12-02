@@ -7,7 +7,8 @@ import { InputBoard } from './inputs.js';
 import { drawTacho } from './hud.js';
 import { createAudio } from './audio.js';
 import { createScene } from './game/scene.js';
-import { createCarView } from './game/carView.js';
+import { createCarView, createCargoView } from './game/carView.js';
+import { createCargo } from './game/cargo.js';
 import { createCar, createWorld, fixedStepper } from './game/vehicle.js';
 import { buildLevelFor } from './game/levels.js';
 
@@ -18,7 +19,7 @@ const app = document.getElementById('app');
 app.innerHTML = `
   <div class="conn-banner hidden" id="conn">連線中斷，重新連線中…</div>
   <div class="topbar hidden" id="topbar">
-    <span id="t-level"></span><span id="t-time"></span><span id="t-resets"></span><span class="spacer"></span>
+    <span id="t-level"></span><span id="t-time"></span><span id="t-resets"></span><span id="t-cargo"></span><span class="spacer"></span>
   </div>
   <div class="host-buttons">
     <button id="b-sound">音效：開</button>
@@ -157,6 +158,8 @@ function startLevel(run) {
   game.car.gripFn = game.level.gripFor;
   game.carView = createCarView(gfx.scene);
   game.carView.sync(game.car);
+  game.cargo = createCargo(RAPIER, game.world, game.car);
+  game.cargoView = createCargoView(gfx.scene, game.cargo);
   gfx.follow(sp.pos, sp.yaw, 0, true);
   inputs.releaseAll();
   sock.send({ t: MSG.HOST_MAP, map: game.level.mapData });
@@ -168,8 +171,9 @@ function startLevel(run) {
 function disposeLevel() {
   game.level?.dispose();
   if (game.carView) gfx.scene.remove(game.carView.group);
+  if (game.cargoView) gfx.scene.remove(game.cargoView.group);
   game.world?.free();
-  game.world = game.level = game.car = game.carView = null;
+  game.world = game.level = game.car = game.carView = game.cargo = game.cargoView = null;
   game.running = false;
 }
 
@@ -183,7 +187,9 @@ function beginCountdown() {
 function doReset(text) {
   if (!game.car || game.finished) return;
   const sp = game.level.resetPose(game.checkpoint);
+  const aboard = game.cargo.onBoard(); // boxes that fell out stay where they are
   game.car.place(sp.pos, sp.yaw);
+  game.cargo.stack(aboard);
   game.fallSince = 0;
   gfx.follow(sp.pos, sp.yaw, 0, true);
   toast(text);
@@ -233,6 +239,7 @@ function frame(t) {
       inputs.takeShifts();
     }
     game.carView.sync(game.car);
+    game.cargoView.sync();
     game.level.syncView();
     const p = game.car.position();
     gfx.follow(p, game.car.yaw(), dt);
@@ -253,6 +260,7 @@ function frame(t) {
   }
   if (view?.phase === 'playing') {
     $('t-time').textContent = `⏱ ${fmtTime(game.elapsedMs)}`;
+    if (game.cargo) $('t-cargo').textContent = `貨物 ${game.cargo.count()}/${game.cargo.total}`;
     renderChips(controls);
   }
   if (game.centerUntil && now > game.centerUntil && !game.fallSince) {
@@ -271,7 +279,7 @@ function checkProgress(now) {
     if (idx === game.level.finishIndex) {
       game.finished = true;
       game.running = false;
-      sock.send({ t: MSG.HOST_FINISH, timeMs: Math.round(game.elapsedMs) });
+      sock.send({ t: MSG.HOST_FINISH, timeMs: Math.round(game.elapsedMs), cargo: { delivered: game.cargo.count(), total: game.cargo.total } });
       audio.finish();
       showCenter('過關！', 3000);
       return;
@@ -397,7 +405,7 @@ function stat(v, k) {
 function renderSummary(s) {
   $('p-summary').innerHTML = `
     <h1>第 ${s.levelNo} 關過關！</h1>
-    <div class="stats">${stat(fmtTime(s.timeMs), '時間')}${stat(s.resets, '重置次數')}${stat(s.falls, '掉下去')}</div>
+    <div class="stats">${stat(fmtTime(s.timeMs), '時間')}${stat(s.resets, '重置次數')}${stat(s.falls, '掉下去')}${s.cargo ? stat(`${s.cargo.delivered}/${s.cargo.total}`, '送達貨物') : ''}</div>
     <div class="awards">${s.top ? `這一關最常按重置：<b>${esc(s.top.name)}</b>（${s.top.count} 次）` : '這一關沒有人按重置，太強了！'}</div>
     <div class="muted" style="text-align:center;font-size:22px">下一關馬上開始，所有人輪換角色</div>
     <div class="row-buttons"><button class="primary big-btn" id="b-next">下一關</button></div>`;
@@ -407,12 +415,12 @@ function renderSummary(s) {
 function renderFinal(f) {
   $('p-final').innerHTML = `
     <h1>今日紀錄</h1>
-    <div class="stats">${stat(f.cleared, '通過關數')}${stat(fmtTime(f.totalTimeMs), '總時間')}${stat(f.totalResets, '總重置次數')}${stat(f.falls, '掉下去')}</div>
+    <div class="stats">${stat(f.cleared, '通過關數')}${stat(fmtTime(f.totalTimeMs), '總時間')}${stat(f.totalResets, '總重置次數')}${stat(f.falls, '掉下去')}${f.cargo?.total ? stat(`${f.cargo.delivered}/${f.cargo.total}`, '送達貨物') : ''}</div>
     <div class="awards">
       ${f.resetKing ? `<div>重置之王：<b>${esc(f.resetKing.name)}</b>（${f.resetKing.resets} 次）</div>` : ''}
       ${f.fastest ? `<div>最快的一關：第 ${f.fastest.levelNo} 關 ${fmtTime(f.fastest.timeMs)}</div>` : ''}
     </div>
-    <table class="levels-table">${f.levels.map((l) => `<tr><td>第 ${l.levelNo} 關</td><td>${fmtTime(l.timeMs)}</td><td>重置 ${l.resets} 次</td></tr>`).join('')}</table>
+    <table class="levels-table">${f.levels.map((l) => `<tr><td>第 ${l.levelNo} 關</td><td>${fmtTime(l.timeMs)}</td><td>重置 ${l.resets} 次</td><td>${l.cargo ? `貨物 ${l.cargo.delivered}/${l.cargo.total}` : ''}</td></tr>`).join('')}</table>
     <div class="row-buttons"><button class="primary big-btn" id="b-restart">再玩一場</button><button class="big-btn" id="b-newroom">開新房間</button></div>`;
   $('b-restart').onclick = () => sock.send({ t: MSG.HOST_RESTART });
   $('b-newroom').onclick = () => {

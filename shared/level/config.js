@@ -13,23 +13,24 @@ export const LEVEL = {
   // §13 tangled routes between small discs
   discR: 3.5,
   apron: 14, // flat dirt around a disc so a team can swing round to any trail (banks start beyond it)
-  discDistance: [190, 280],
+  discDistance: [75, 110], // ⅔ of the previous spacing: shorter drives, same number of obstacles (spec §16)
   discTurn: 55, // ± degrees the next disc's bearing drifts
   leaveDisc: 14,
-  turnDeg: [40, 200],
-  turnRadius: [16, 45],
-  corridorHalf: 70,
-  homeRadius: 18,
-  straightLen: [45, 150], // straights between turns (obstacles are dropped onto these)
-  piecesPerRoute: [4, 6], // obstacles wanted on each route (about three times the first version)
-  clusterChance: 0.3, // an obstacle comes as a run of 2–3 of the same kind
+  turns: [2, 3], // big turns per route
+  turnDeg: [40, 150],
+  turnRadius: [12.5, 22],
+  corridorHalf: 36,
+  homeRadius: 15,
+  straightLen: [30, 84], // straights between turns (obstacles are dropped onto these)
+  piecesPerRoute: [3, 5], // obstacles wanted on each route (about three times the first version)
+  runSizes: [1, 2, 2, 3, 3], // each obstacle comes as a run of this many of the same kind (picked at random)
   clusterGap: [2, 4], // m between the pieces of a run
-  approach: 60,
-  hubRadius: 32, // around a disc routes may overlap freely
+  approach: 30,
+  hubRadius: 25, // around a disc routes may overlap freely
   crossClear: 1,
   crossMinDeg: 30,
   sectionClear: 4,
-  sharedDiscFree: 60, // near the disc two sections share, their trails may meet
+  sharedDiscFree: 45, // near the disc two sections share, their trails may meet
   leadIn: 30, // meandering trail after a plaza
   between: 40, // meandering trail between two obstacles
   leadOut: 30,
@@ -60,9 +61,9 @@ export const LEVEL = {
   smoothFrom: 6, // m past a trail edge before smoothing starts
   smoothRamp: 14, // m over which it fades in
   // relief: hills and dips between obstacles (spec §14)
-  reliefClear: 4, // m between a bump's rim and an obstacle / disc apron
-  reliefRadius: [26, 90], // m
-  reliefGrade: [0.08, 0.13], // peak grade of one bump
-  reliefTries: 700,
-  reliefMax: 90,
+  reliefClear: 2.5, // m between a bump's rim and an obstacle / disc apron
+  reliefRadius: [16, 80], // m
+  reliefGrade: [0.09, 0.14], // peak grade of one bump
+  reliefTries: 1400,
+  reliefMax: 160,
 };

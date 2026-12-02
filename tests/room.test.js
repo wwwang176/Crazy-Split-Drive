@@ -145,3 +145,20 @@ test('progress keeps the furthest checkpoint; final view sums levels', () => {
   expect(r.phase).toBe('lobby');
   expect(r.players.get(ps[2].id).resets).toBe(0);
 });
+
+test('boxes delivered are a stat on the summary and the final screen, never a pass condition', () => {
+  const { r } = withPlayers(3);
+  r.start();
+  r.hostFinish({ timeMs: 50000, cargo: { delivered: 5, total: 8 } });
+  expect(r.phase).toBe('summary');
+  expect(r.summary.cargo).toEqual({ delivered: 5, total: 8 });
+  r.next();
+  r.hostFinish({ timeMs: 40000, cargo: { delivered: 99, total: 8 } }); // nonsense is ignored, level still cleared
+  expect(r.phase).toBe('summary');
+  expect(r.summary.cargo).toBeNull();
+  r.next();
+  r.end();
+  const f = r.finalView();
+  expect(f.cleared).toBe(2);
+  expect(f.cargo).toEqual({ delivered: 5, total: 8 });
+});

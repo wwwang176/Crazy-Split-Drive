@@ -62,7 +62,12 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
     }
     i = best;
     const here = path[i];
-    const look = (here.w ?? 8) < 6 ? 5 : 8;
+    // closing in on the disc at the end of this section: short look-ahead, so it drives onto the
+    // centre instead of cutting the corner and circling it
+    let toEnd = 0;
+    for (let k = i; k < path.length - 1 && path[k + 1].sec === here.sec && toEnd < 16; k++) toEnd += Math.hypot(path[k + 1].x - path[k].x, path[k + 1].z - path[k].z);
+    const arriving = toEnd < 15 && here.sec === checkpoint;
+    const look = arriving ? 3 : (here.w ?? 8) < 6 ? 5 : 8;
     let j = i;
     let acc = 0;
     while (j < path.length - 1 && acc < look) {
@@ -191,6 +196,7 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
     if (piece === 'moguls' || pieceAt(here.route, sNow) === 'moguls') target = Math.min(target, 5);
     if (piece === 'crates' || pieceAt(here.route, sNow) === 'crates') target = Math.max(target, 10);
     if (piece === 'slalom' || pieceAt(here.route, sNow) === 'slalom') target = Math.min(target, 4.5);
+    if (arriving) target = Math.min(target, 3.5);
     const v = car.speed();
     if (v < target - 0.5) c.throttle = true;
     if (v > target + 1.5 || (target === 0 && v > 0.3)) c.brake = true;

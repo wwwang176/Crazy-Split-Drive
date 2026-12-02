@@ -53,7 +53,7 @@ function fitAmp(make, A) {
 export const OBSTACLES = {
   narrowBridge: {
     params: (rng, ext) => ({
-      length: ext ? (ext === 'min' ? 30 : 50) : rng.range(30, 50),
+      length: ext ? (ext === 'min' ? 24 : 40) : rng.range(24, 40),
       width: ext === 'min' ? 4.2 : ext === 'max' ? 5.2 : rng.range(4.2, 5.2),
       bend: ext === 'max' ? 3 : ext === 'min' ? 0 : rng.chance(0.5) ? rng.range(1.5, 3) : 0,
     }),
@@ -78,7 +78,7 @@ export const OBSTACLES = {
 
   sCurve: {
     params: (rng, ext) => ({
-      length: ext === 'min' ? 60 : ext === 'max' ? 90 : rng.range(60, 90),
+      length: ext === 'min' ? 40 : ext === 'max' ? 60 : rng.range(40, 60),
       periods: ext === 'max' ? 1.5 : ext === 'min' ? 1 : rng.pick([1, 1.5]),
       amp: ext === 'max' ? 8 : ext === 'min' ? 5 : rng.range(5, 8),
     }),
@@ -126,13 +126,13 @@ export const OBSTACLES = {
 
   steepSlope: {
     params: (rng, ext) => ({
-      height: ext === 'max' ? 7 : ext === 'min' ? 4 : rng.range(4, 7),
+      height: ext === 'max' ? 5.5 : ext === 'min' ? 3.5 : rng.range(3.5, 5.5),
       peak: ext === 'max' ? 0.3 : ext === 'min' ? 0.24 : rng.range(0.24, 0.3),
     }),
     build({ height: H, peak }) {
       const up = (1.5 * H) / peak;
-      const top = 10;
-      const down = (1.5 * H) / 0.22;
+      const top = 4; // steep slope crest
+      const down = (1.5 * H) / 0.26;
       return {
         length: up + top + down,
         segments: [
@@ -155,7 +155,7 @@ export const OBSTACLES = {
       phase: rng.next(),
     }),
     build({ period, phase }) {
-      const L = 30;
+      const L = 22; // timed gate
       return {
         length: L,
         segments: [straight(0, L)],
@@ -174,7 +174,7 @@ export const OBSTACLES = {
     }),
     build({ bars, period, phase, flip }) {
       const w = 12; // bars sweep one half (+0.5 m over the middle) → the other half is a ≥3.7 m lane
-      const L = 20 + bars * 16;
+      const L = 12 + bars * 14;
       return {
         length: L,
         segments: [
@@ -186,7 +186,7 @@ export const OBSTACLES = {
         ],
         objects: Array.from({ length: bars }, (_, i) => ({
           kind: 'sweeper',
-          z: 16 + i * 16,
+          z: 12 + i * 14,
           x: 0,
           y: 0,
           roadW: w,
@@ -200,14 +200,14 @@ export const OBSTACLES = {
   },
 
   elevator: {
-    params: (rng, ext) => ({ height: ext === 'max' ? 7 : ext === 'min' ? 4.5 : rng.range(4.5, 7) }),
+    params: (rng, ext) => ({ height: ext === 'max' ? 6 : ext === 'min' ? 4 : rng.range(4, 6) }),
     build({ height: H }) {
       const lead = 10;
       const plat = 11;
       const z1 = lead;
       const z2 = lead + plat;
-      const top = 10;
-      const down = (1.5 * H) / 0.22;
+      const top = 6;
+      const down = (1.5 * H) / 0.28;
       return {
         length: z2 + top + down,
         segments: [
@@ -252,7 +252,7 @@ export const OBSTACLES = {
       phase: rng.next(),
     }),
     build({ period, phase }) {
-      const L = 30;
+      const L = 24; // pendulum
       return {
         length: L,
         segments: [straight(0, L)],
@@ -264,7 +264,7 @@ export const OBSTACLES = {
 
   gravel: {
     params: (rng, ext) => ({
-      length: ext === 'max' ? 60 : ext === 'min' ? 40 : rng.range(40, 60),
+      length: ext === 'max' ? 40 : ext === 'min' ? 24 : rng.range(24, 40),
       bend: ext === 'max' ? 4 : ext === 'min' ? 2 : rng.range(2, 4),
     }),
     build({ length: L, bend }) {
@@ -282,7 +282,7 @@ export const OBSTACLES = {
 
   moguls: {
     params: (rng, ext) => ({
-      length: ext === 'min' ? 36 : ext === 'max' ? 60 : rng.range(36, 60),
+      length: ext === 'min' ? 24 : ext === 'max' ? 40 : rng.range(24, 40),
       lambda: ext === 'min' ? 7 : ext === 'max' ? 9 : rng.range(7, 9),
       amp: ext === 'min' ? 0.45 : ext === 'max' ? 0.7 : rng.range(0.45, 0.7),
     }),
@@ -312,7 +312,7 @@ export const OBSTACLES = {
     }),
     build({ arm, period, phase, dir }) {
       const w = 13;
-      const L = 36;
+      const L = 30; // revolving door
       return {
         length: L,
         segments: [
@@ -330,13 +330,13 @@ export const OBSTACLES = {
 
   slalom: {
     params: (rng, ext) => ({
-      rows: ext === 'min' ? 3 : ext === 'max' ? 4 : rng.int(3, 4),
+      rows: ext === 'min' ? 2 : ext === 'max' ? 3 : rng.int(2, 3),
       first: rng.chance(0.5) ? 1 : -1,
     }),
     build({ rows, first }) {
       const w = 13;
-      const gap = 24; // m between rows of posts; the way through alternates sides
-      const lead = 16;
+      const gap = 20; // m between rows of posts; the way through alternates sides
+      const lead = 12;
       const L = lead + (rows - 1) * gap + lead;
       const objects = [];
       for (let k = 0; k < rows; k++) {
@@ -371,7 +371,7 @@ export const OBSTACLES = {
       dir: rng.chance(0.5) ? 1 : -1,
     }),
     build({ count, period, phase, dir }) {
-      const L = 22 + count * 14;
+      const L = 12 + count * 12;
       const w = 13; // wide enough that each cannon stands on the dirt beside the way through
       return {
         length: L,
@@ -386,7 +386,7 @@ export const OBSTACLES = {
           const side = i % 2 ? -dir : dir; // the way this cannon fires (+1: toward +x)
           return {
             kind: 'cannonball',
-            z: 18 + i * 14,
+            z: 12 + i * 12,
             x: 0,
             y: 0,
             radius: 0.8,
@@ -408,10 +408,10 @@ export const OBSTACLES = {
   crates: {
     params: (rng, ext) => ({ walls: ext === 'min' ? 1 : ext === 'max' ? 3 : rng.int(1, 3) }),
     build({ walls }) {
-      const L = 16 + walls * 12;
+      const L = 8 + walls * 10;
       const objects = [];
       for (let k = 0; k < walls; k++) {
-        const z = 12 + k * 12;
+        const z = 8 + k * 10;
         const off = k % 2 ? 0.55 : 0;
         for (let x = -3.2 + off; x <= 3.2; x += 0.9) objects.push({ kind: 'crate', z, x, y: 0.4, size: 0.8 });
         for (let x = -2.75 + off; x <= 2.75; x += 0.9) objects.push({ kind: 'crate', z, x, y: 1.2, size: 0.8 });
@@ -423,8 +423,8 @@ export const OBSTACLES = {
 
 export const OBSTACLE_TYPES = Object.keys(OBSTACLES);
 
-export function buildPiece(type, rng, ext) {
+export function buildPiece(type, rng, ext, overrides = null) {
   const def = OBSTACLES[type];
-  const params = def.params(rng, ext);
+  const params = { ...def.params(rng, ext), ...overrides };
   return { type, params, ...def.build(params) };
 }

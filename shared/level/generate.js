@@ -71,11 +71,11 @@ function tryLevel(seed, rngSeed, opts) {
     const prevNear = sections.slice(-1).flatMap((s) => s.routes.flatMap((r) => r.segments.flat())).filter((p) => Math.hypot(p.x - A.x, p.z - A.z) < 140);
     const prevPieces = prevNear.filter((p) => p.piece);
     let built = null;
-    for (let attempt = 0; attempt < 30 && !built; attempt++) {
+    for (let attempt = 0; attempt < (opts.types ? 120 : 30) && !built; attempt++) {
       const d = rng.range(...LEVEL.discDistance);
       const b = dir + rng.range(-LEVEL.discTurn, LEVEL.discTurn) * DEG;
       const B = disc(si + 1, last ? 'finish' : 'cp', A.x + Math.sin(b) * d, A.y + (last ? 0 : rng.int(-LEVEL.heightStep, LEVEL.heightStep)), A.z + Math.cos(b) * d);
-      if (plazas.some((pl) => pl !== A && Math.hypot(B.x - pl.x, B.z - pl.z) < 80)) continue;
+      if (plazas.some((pl) => pl !== A && Math.hypot(B.x - pl.x, B.z - pl.z) < LEVEL.discDistance[0] * 0.7)) continue;
       if (nearPrev(prevGrid.adj, B, LEVEL.hubRadius + W) || nearPrev(prevGrid.old, B, LEVEL.hubRadius + W)) continue;
       const nRoutes = opts.routes ?? rng.pick([2, 3, 3]);
       const fan = nRoutes === 2 ? [-55, 55] : [-75, 0, 75];
@@ -149,7 +149,7 @@ function disc(index, kind, x, y, z) {
 /** Turtle that lays a trail in 2 m steps and records its moves so it can be replayed with obstacles. */
 function turtle(x, z, h) {
   const first = [{ x, z, y: 0, w: W, s: 0 }];
-  const t = { x, z, h, s: 0, segs: [first], cur: first, breaks: [], spans: [], icons: [], objects: [], moves: [], straights: [] };
+  const t = { x, z, h, s: 0, segs: [first], cur: first, breaks: [], spans: [], icons: [], objects: [], moves: [], straights: [], arcs: [] };
   t.step = (nx, nz, extra = {}) => {
     t.s += Math.hypot(nx - t.x, nz - t.z);
     t.x = nx;
@@ -174,6 +174,8 @@ function turtle(x, z, h) {
     for (let i = 0; i < n; i++) t.step(t.x + (Math.sin(t.h) * len) / n, t.z + (Math.cos(t.h) * len) / n);
   };
   t.arc = (turn, R) => {
+    if (Math.abs(turn) * R <= 0.01) return;
+    t.arcs.push({ move: t.moves.length, s0: t.s, len: Math.abs(turn) * R, turn, R });
     t.moves.push({ k: 'A', turn, R });
     const len = Math.abs(turn) * R;
     const n = Math.max(1, Math.ceil(len / S));
@@ -182,6 +184,51 @@ function turtle(x, z, h) {
       t.h += turn / n / 2;
       t.step(t.x + Math.sin(t.h) * st, t.z + Math.cos(t.h) * st);
       t.h += turn / n / 2;
+    }
+  };
+  /**
+   * Lay a one-segment, straight-line piece along an arc instead (spec §16): its height / width /
+   * surface profile follows the curve, and its objects stand across the trail at their distance.
+   */
+  t.arcPiece = (turn, R, piece, routeId) => {
+    const len = Math.abs(turn) * R;
+    const prof = piece.segments[0];
+    const at = (z) => {
+      let i = 1;
+      while (i < prof.length - 1 && prof[i].z < z) i++;
+      const [a, b] = [prof[i - 1], prof[i]];
+      const f = Math.max(0, Math.min(1, (z - a.z) / ((b.z - a.z) || 1)));
+      const { x: _x, z: _z, ...rest } = f < 0.5 ? a : b;
+      return { ...rest, y: a.y + (b.y - a.y) * f, w: a.w + (b.w - a.w) * f };
+    };
+    const tag = PIECE_TAGS[piece.type] ?? {};
+    const env = piece.objects.length ? { env: piece.envelope } : {};
+    const s0 = t.s;
+    Object.assign(t.cur[t.cur.length - 1], at(0), tag, env, { piece: piece.type, y: 0 });
+    const frames = [{ z: 0, x: t.x, zz: t.z, h: t.h }];
+    const n = Math.max(1, Math.ceil(len / S));
+    const st = len / n;
+    for (let i = 0; i < n; i++) {
+      t.h += turn / n / 2;
+      const z = ((i + 1) * len) / n;
+      t.step(t.x + Math.sin(t.h) * st, t.z + Math.cos(t.h) * st, { ...at(z), ...tag, ...env, piece: piece.type });
+      t.h += turn / n / 2;
+      frames.push({ z, x: t.x, zz: t.z, h: t.h });
+    }
+    const frameAt = (z) => {
+      let i = 1;
+      while (i < frames.length - 1 && frames[i].z < z) i++;
+      const [a, b] = [frames[i - 1], frames[i]];
+      const f = Math.max(0, Math.min(1, (z - a.z) / ((b.z - a.z) || 1)));
+      return { x: a.x + (b.x - a.x) * f, z: a.zz + (b.zz - a.zz) * f, h: a.h + (b.h - a.h) * f };
+    };
+    t.spans.push([s0, t.s]);
+    const ic = frameAt(piece.iconAt ?? piece.length / 2);
+    t.icons.push({ type: piece.type, x: ic.x, z: ic.z, s: s0 + (piece.iconAt ?? piece.length / 2) });
+    for (const o of piece.objects) {
+      const f = frameAt(o.z);
+      const w = toWorld(f.x, f.z, f.h, o.x, 0);
+      t.objects.push({ ...o, x: w.x, z: w.z, yaw: f.h, s: s0 + o.z, route: routeId, ly: o.y });
     }
   };
   t.homeStep = (dh, st) => {
@@ -199,7 +246,7 @@ function layTrail(rng, A, B, startH) {
   const AB = Math.hypot(B.x - A.x, B.z - A.z);
   const ux = (B.x - A.x) / AB;
   const uz = (B.z - A.z) / AB;
-  const n = rng.int(3, 5);
+  const n = rng.int(...LEVEL.turns);
   for (let i = 0; i < n; i++) {
     let turn = rng.range(...LEVEL.turnDeg) * DEG * (rng.chance(0.5) ? 1 : -1);
     const R = rng.range(...LEVEL.turnRadius);
@@ -214,7 +261,7 @@ function layTrail(rng, A, B, startH) {
     t.straight(rng.range(...LEVEL.straightLen), true);
   }
   if (!homeIn(t, B)) return null;
-  return { moves: t.moves, straights: t.straights, startH, A, segments: t.segs, spans: [], breaks: [], crossings: [], length: t.s };
+  return { moves: t.moves, straights: t.straights, arcs: t.arcs, startH, A, segments: t.segs, spans: [], breaks: [], crossings: [], length: t.s };
 }
 
 function homeIn(t, B) {
@@ -236,23 +283,38 @@ function homeIn(t, B) {
  * Re-lay a trail with obstacles dropped onto its straights (several per straight when they fit,
  * ≥ PIECE_GAP apart, never within 16 m of a crossing). Returns a full route or null.
  */
-const PIECE_GAP = 12;
+const PIECE_GAP = 6;
+const CROSS_CLEAR = 9; // m of plain trail either side of a crossing
+const PIECE_CLEAR = 4; // m between an obstacle's envelope and another trail
 /** Obstacles that can come as a tight run of two or three of the same kind. */
-const CLUSTERS = new Set(['cannons', 'pendulum', 'timedGate', 'spinner', 'jump', 'crates', 'sweeper']);
+/** Pieces that can bend round a curve (one stretch of road, nothing that needs a straight line). */
+const CURVES = new Set(['timedGate', 'pendulum', 'cannons', 'crates', 'moguls', 'steepSlope', 'spinner', 'sweeper', 'narrowBridge', 'gravel']);
+/** Pieces whose sideways wiggle is dropped when they go on a curve. */
+const FLATTEN = new Set(['narrowBridge', 'gravel']);
+const CLUSTERS = new Set(OBSTACLE_TYPES.filter((t) => t !== 'elevator' && t !== 'steepSlope')); // too long to repeat
 function furnish(rng, tr, trails, wanted, opts, routeId, A, prevNear = []) {
   const others = [...trails.filter((o) => o !== tr).flatMap((o) => o.segments.flat()), ...prevNear];
   const own = tr.segments.flat();
-  const lo = LEVEL.leaveDisc + 8;
-  const hi = tr.length - LEVEL.approach - 12;
+  const lo = LEVEL.leaveDisc + 4;
+  const hi = tr.length - Math.max(LEVEL.approach, LEVEL.hubRadius + 4);
   // free stretches of each straight, as offsets from the straight's start
   const free = [];
   for (const st of tr.straights) {
     let parts = [[Math.max(0, lo - st.s0), Math.min(st.len, hi - st.s0)]];
     for (const c of tr.crossings) {
-      const [a, b] = [c - 16 - st.s0, c + 16 - st.s0];
+      const [a, b] = [c - CROSS_CLEAR - st.s0, c + CROSS_CLEAR - st.s0];
       parts = parts.flatMap(([x, y]) => (b <= x || a >= y ? [[x, y]] : [[x, a], [b, y]]));
     }
-    for (const [x, y] of parts) if (y - x > 20) free.push({ st, from: x, to: y });
+    for (const [x, y] of parts) if (y - x > 10) free.push({ st, from: x, to: y });
+  }
+  // curves too, for pieces that can bend round them (spec §16)
+  for (const ar of tr.arcs) {
+    let parts = [[Math.max(0, lo - ar.s0), Math.min(ar.len, hi - ar.s0)]];
+    for (const c of tr.crossings) {
+      const [a, b] = [c - CROSS_CLEAR - ar.s0, c + CROSS_CLEAR - ar.s0];
+      parts = parts.flatMap(([x, y]) => (b <= x || a >= y ? [[x, y]] : [[x, a], [b, y]]));
+    }
+    for (const [x, y] of parts) if (y - x > 10) free.push({ st: { move: ar.move, s0: ar.s0, arc: ar }, from: x, to: y });
   }
   const placements = new Map(); // move index → [{offset, piece}]
   const taken = new Map(); // move index → [[a, b]] offsets in use
@@ -261,30 +323,49 @@ function furnish(rng, tr, trails, wanted, opts, routeId, A, prevNear = []) {
   let need = wanted.length;
   for (const type of pool) {
     if (need === 0) break;
-    // sometimes a run of the same obstacle, a few metres apart (three cannons in a row, ...)
-    const n = !opts.types && CLUSTERS.has(type) && rng.chance(LEVEL.clusterChance) ? rng.int(2, 3) : 1;
-    const unit = [];
-    let length = 0;
-    for (let k = 0; k < n; k++) {
-      if (k) length += rng.range(...LEVEL.clusterGap);
-      const piece = buildPiece(type, rng, opts.extreme);
-      unit.push({ at: length, piece });
-      length += piece.length;
-    }
-    const envelope = Math.max(...unit.map((u) => u.piece.envelope));
-    let done = false;
+    // obstacles come in runs of the same kind, a few metres apart (three cannons in a row, ...);
+    // a run that does not fit anywhere is tried one shorter
+    const n = !opts.types && CLUSTERS.has(type) ? rng.pick(LEVEL.runSizes) : 1;
+    const pieces = Array.from({ length: n }, () => buildPiece(type, rng, opts.extreme));
+    const gaps = Array.from({ length: n }, () => rng.range(...LEVEL.clusterGap));
+    // bridges and gravel lose their wiggle on a curve (the curve is the wiggle)
+    const flat = FLATTEN.has(type) ? Array.from({ length: n }, () => buildPiece(type, rng, opts.extreme, { bend: 0 })) : null;
+    for (let size = n; size >= 1 && !tryPlace(pieces.slice(0, size), gaps, flat?.slice(0, size)); size--);
+  }
+  function tryPlace(straightPieces, gaps, curvePieces = null) {
+    const layout = (list) => {
+      const unit = [];
+      let length = 0;
+      list.forEach((piece, k) => {
+        if (k) length += gaps[k];
+        unit.push({ at: length, piece });
+        length += piece.length;
+      });
+      const bends = unit.every((u) => CURVES.has(u.piece.type) && u.piece.segments.length === 1 && u.piece.segments[0].every((q) => Math.abs(q.x) < 1e-6));
+      return { unit, length, envelope: Math.max(...unit.map((u) => u.piece.envelope)), bends };
+    };
+    const onStraight = layout(straightPieces);
+    const onCurve = layout(curvePieces ?? straightPieces);
     for (const fr of rng.shuffle([...free])) {
-      const room = fr.to - fr.from - length - 12;
-      if (room < 0) continue;
       const st = fr.st;
-      for (let k = 0; k < 4 && !done; k++) {
-        const offset = fr.from + 6 + rng.next() * room;
+      const { unit, length, envelope, bends } = st.arc ? onCurve : onStraight;
+      const room = fr.to - fr.from - length - 6;
+      if (room < 0) continue;
+      if (st.arc && !bends) continue;
+      for (let k = 0; k < 4; k++) {
+        const offset = fr.from + 3 + rng.next() * room;
         const used = taken.get(st.move) ?? [];
         if (used.some(([a, b]) => offset < b + PIECE_GAP && offset + length > a - PIECE_GAP)) continue;
-        const a = toWorld(st.x, st.z, st.h, 0, offset);
-        const b = toWorld(st.x, st.z, st.h, 0, offset + length);
         // clear of other trails, and of their obstacles' own envelopes (the previous section's)
-        const near = (p) => segDist(p.x, p.z, a, b) < envelope + Math.max(p.w / 2, p.env ?? 0) + 4;
+        let near;
+        if (st.arc) {
+          const path = own.filter((q) => q.s >= st.s0 + offset - 1 && q.s <= st.s0 + offset + length + 1);
+          near = (p) => path.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < envelope + Math.max(p.w / 2, p.env ?? 0) + PIECE_CLEAR);
+        } else {
+          const a = toWorld(st.x, st.z, st.h, 0, offset);
+          const b = toWorld(st.x, st.z, st.h, 0, offset + length);
+          near = (p) => segDist(p.x, p.z, a, b) < envelope + Math.max(p.w / 2, p.env ?? 0) + PIECE_CLEAR;
+        }
         if (others.some(near)) continue;
         const s0 = st.s0 + offset;
         if (own.some((p) => (p.s < s0 - 20 || p.s > s0 + length + 20) && near(p))) continue;
@@ -292,10 +373,10 @@ function furnish(rng, tr, trails, wanted, opts, routeId, A, prevNear = []) {
         for (const u of unit) placements.get(st.move).push({ offset: offset + u.at, piece: u.piece });
         taken.set(st.move, [...used, [offset, offset + length]]);
         need--;
-        done = true;
+        return true;
       }
-      if (done) break;
     }
+    return false;
   }
   if (opts.types && need > 0) return null;
   // replay
@@ -310,8 +391,18 @@ function furnish(rng, tr, trails, wanted, opts, routeId, A, prevNear = []) {
         at = pl.offset + pl.piece.length;
       }
       t.straight(m.len - at);
-    } else if (m.k === 'A') t.arc(m.turn, m.R);
-    else if (m.k === 'H') t.homeStep(m.dh, m.st);
+    } else if (m.k === 'A') {
+      const pls = (placements.get(i) ?? []).sort((p, q) => p.offset - q.offset);
+      const L = Math.abs(m.turn) * m.R;
+      const part = (len) => (m.turn * len) / L;
+      let at = 0;
+      for (const pl of pls) {
+        t.arc(part(pl.offset - at), m.R);
+        t.arcPiece(part(pl.piece.length), m.R, pl.piece, routeId);
+        at = pl.offset + pl.piece.length;
+      }
+      t.arc(part(L - at), m.R);
+    } else if (m.k === 'H') t.homeStep(m.dh, m.st);
     else if (m.k === 'E') t.step(m.x, m.z);
   });
   return { pieces: t.icons.map((ic) => ic.type), segments: t.segs, breaks: t.breaks, spans: t.spans, icons: t.icons, objects: t.objects, length: t.s, crossings: [], id: routeId, startH: tr.startH };
@@ -353,12 +444,12 @@ function segDist(x, z, a, b) {
 function fallbackSection(rng, A, dir, last, si, opts, prevGrid, plazas, prevNear = []) {
   // try a few headings and keep the first that stays clear of earlier sections
   let pick = null;
-  for (const d of [190, 140]) {
+  for (const d of [LEVEL.discDistance[1], LEVEL.discDistance[0]]) {
     for (let turn = 0; turn < 360; turn += 20) {
       const cand = fallbackLayout(rng, A, dir + (turn > 180 ? turn - 360 : turn) * DEG, last, si, opts, d, prevNear);
       const prevPieces = prevNear.filter((p) => p.piece);
       if (
-        !plazas.some((pl) => pl !== A && Math.hypot(cand.B.x - pl.x, cand.B.z - pl.z) < 80) &&
+        !plazas.some((pl) => pl !== A && Math.hypot(cand.B.x - pl.x, cand.B.z - pl.z) < LEVEL.discDistance[0] * 0.7) &&
         cand.routes.every((r) => clearOfPieces(r, prevPieces)) &&
         checkSection(cand.routes, A, cand.B, prevGrid, plazas)
       )
@@ -375,9 +466,9 @@ function fallbackLayout(rng, A, dir, last, si, opts, d = 190, prevNear = []) {
     const t = turtle(A.x, A.z, dir + side * 40 * DEG);
     t.straight(LEVEL.leaveDisc);
     t.arc(-side * 40 * DEG, 30);
-    t.straight(70, true);
+    t.straight(Math.max(20, d * 0.35), true);
     homeIn(t, B);
-    const tr = { moves: t.moves, straights: t.straights, startH: dir + side * 40 * DEG, A, segments: t.segs, spans: [], breaks: [], crossings: [], length: t.s };
+    const tr = { moves: t.moves, straights: t.straights, arcs: t.arcs, startH: dir + side * 40 * DEG, A, segments: t.segs, spans: [], breaks: [], crossings: [], length: t.s };
     const r = furnish(rng, tr, [], [rng.pick(['timedGate', 'pendulum', 'seesaw'])], { ...opts, types: null }, `${si}:${ri}`, A, prevNear);
     heights(r, A.y, B.y, rng, [A, B]);
     return r;
@@ -612,7 +703,7 @@ function relief(sections, plazas, rng, objects) {
     const z = p.z + rng.range(-20, 20);
     const room = roomAt(x, z, rng.range(...L.reliefRadius));
     if (room < L.reliefRadius[0]) continue;
-    if (bumps.some((b) => Math.hypot(b.x - x, b.z - z) < 0.75 * (b.r + room))) continue;
+    if (bumps.some((b) => Math.hypot(b.x - x, b.z - z) < 0.6 * (b.r + room))) continue;
     const grade = rng.range(...L.reliefGrade);
     bumps.push({ x, z, r: room, a: (rng.chance(0.6) ? 1 : -1) * ((grade * 2 * room) / Math.PI) });
   }

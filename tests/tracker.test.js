@@ -50,15 +50,25 @@ test('pressing reset again lands in the same spot (it does not creep backwards)'
   expect(third.s).toBeCloseTo(first.s, 1);
 });
 
+// the trail's own direction (increasing s) at a reset pose
+const tangentAt = (pts, s) => {
+  const i = Math.max(1, pts.findIndex((q) => q.s >= s));
+  return Math.atan2(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+};
+const angle = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+
 test('a reset faces the way the car was driving along the trail', () => {
   const { lvl, sec, a, s } = findCrossing();
   const pts = sec.routes[a].segments.flat();
+  const stretch = pts.filter((q) => q.s > s + 10 && q.s < s + 40);
   const fwd = createTracker(lvl);
-  for (const q of pts.filter((q) => q.s > s + 10 && q.s < s + 40)) fwd.update(at(q), 0.1);
+  for (const q of stretch) fwd.update(at(q), 0.1);
   const back = createTracker(lvl);
-  for (const q of pts.filter((q) => q.s > s + 10 && q.s < s + 40).reverse()) back.update(at(q), 0.1);
-  const d = Math.abs(Math.atan2(Math.sin(fwd.pose().yaw - back.pose().yaw), Math.cos(fwd.pose().yaw - back.pose().yaw)));
-  expect(d).toBeGreaterThan(Math.PI * 0.8);
+  for (const q of [...stretch].reverse()) back.update(at(q), 0.1);
+  const pf = fwd.pose();
+  const pb = back.pose();
+  expect(angle(pf.yaw, tangentAt(pts, pf.s))).toBeLessThan(0.4);
+  expect(angle(pb.yaw, tangentAt(pts, pb.s) + Math.PI)).toBeLessThan(0.4);
 });
 
 test('sliding backwards before leaving the trail does not turn the reset round', () => {
@@ -66,13 +76,12 @@ test('sliding backwards before leaving the trail does not turn the reset round',
   const pts = sec.routes[a].segments.flat();
   const tr = createTracker(lvl);
   const fwd = pts.filter((q) => q.s > s + 10 && q.s < s + 40);
-  const yawAt = (i) => Math.atan2(fwd[Math.min(i + 1, fwd.length - 1)].x - fwd[Math.max(i - 1, 0)].x, fwd[Math.min(i + 1, fwd.length - 1)].z - fwd[Math.max(i - 1, 0)].z);
+  const yawAt = (i) => tangentAt(pts, fwd[i].s + 0.5);
   fwd.forEach((q, i) => tr.update(at(q), 0.1, yawAt(i), 8)); // driving forward
-  const ahead = tr.pose().yaw;
   // then rolls back a few metres (still pointing forward, speed negative) and goes off the edge
   fwd.slice(-6).reverse().forEach((q, i) => tr.update(at(q), 0.1, yawAt(fwd.length - 1 - i), -2));
-  const d = Math.abs(Math.atan2(Math.sin(tr.pose().yaw - ahead), Math.cos(tr.pose().yaw - ahead)));
-  expect(d).toBeLessThan(0.5);
+  const p = tr.pose();
+  expect(angle(p.yaw, tangentAt(pts, p.s))).toBeLessThan(0.4); // still facing forward
 });
 
 test('staying on another trail for a while makes it the trail driven', () => {

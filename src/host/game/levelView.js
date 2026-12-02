@@ -108,7 +108,7 @@ export function createLevelView(scene, level, phys) {
   const gravelMat = new THREE.MeshStandardMaterial({ map: gravelTex(), roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const deckMat = new THREE.MeshStandardMaterial({ map: planks(), roughness: 1 });
   const beamMat = new THREE.MeshStandardMaterial({ color: 0x8a6c50, roughness: 1 });
-  const moundMat = new THREE.MeshStandardMaterial({ color: 0xcdb895, roughness: 1, flatShading: true });
+  const moundMat = new THREE.MeshStandardMaterial({ map: dirt(), roughness: 1, flatShading: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const moundSide = new THREE.MeshStandardMaterial({ color: 0xa8916f, roughness: 1, flatShading: true });
   // overlapping see-through strips (crossings, around the discs) are drawn in one fixed order,
   // otherwise the order flips with the camera and the overlap flickers
@@ -125,7 +125,12 @@ export function createLevelView(scene, level, phys) {
           const part = seg.slice(start, Math.min(seg.length, i + 1));
           const first = seg[start];
           if (part.length >= 2) {
-            if (first.deck) {
+            if (first.deck === 'dirt') {
+              // a dirt mound (moguls): its shoulders slope down onto the ground like any trail edge
+              const rb = drapedRibbon(part, t, 0.25);
+              const mesh = add(new THREE.Mesh(geo(rb.positions, rb.indices, rb.uvs), moundMat), true, true);
+              mesh.renderOrder = order++;
+            } else if (first.deck) {
               const t = roadTop(part);
               const dirtDeck = first.deck === 'dirt';
               add(new THREE.Mesh(geo(t.positions, t.indices, t.uvs), dirtDeck ? moundMat : deckMat), true, true);
@@ -371,7 +376,7 @@ export function createLevelView(scene, level, phys) {
  * Dirt strip for a trail: the road width at road height, plus a 1.2 m shoulder each side laid onto
  * the ground (it used to stay flat and hang in the air where the ground falls away).
  */
-function drapedRibbon(seg, t) {
+function drapedRibbon(seg, t, lift = 0.03) {
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -384,11 +389,11 @@ function drapedRibbon(seg, t) {
     if (i) dist += Math.hypot(p.x - seg[i - 1].x, p.z - seg[i - 1].z);
     const h = p.w / 2;
     const lean = ((p.gx ?? 0) * nx + (p.gz ?? 0) * nz) * h;
-    const road = (side) => [p.x + nx * h * side, p.y + 0.03 + lean * side, p.z + nz * h * side];
+    const road = (side) => [p.x + nx * h * side, p.y + lift + lean * side, p.z + nz * h * side];
     const shoulder = (side) => {
       const x = p.x + nx * (h + 1.2) * side;
       const z = p.z + nz * (h + 1.2) * side;
-      const edge = p.y + 0.03 + lean * side;
+      const edge = p.y + lift + lean * side;
       return [x, Math.min(edge + 0.1, t.heightAt(x, z) + 0.06), z];
     };
     positions.push(...shoulder(1), ...road(1), ...road(-1), ...shoulder(-1));

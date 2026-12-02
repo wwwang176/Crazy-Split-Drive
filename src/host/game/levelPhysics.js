@@ -299,6 +299,10 @@ function splitBySurface(seg) {
   return runs;
 }
 
+// the bar's underside rests this high above the trail when it pins a truck: the cab top stands
+// 2.07 m up at rest, so the springs get pressed 0.3 m
+const GATE_PIN_LIFT = 1.77;
+
 /** Revolving door angle at time t (arm k points at angle + k·120°, 0 = along the trail). */
 export function spinnerAngle(d, t) {
   return d.dir * 2 * Math.PI * (t / d.period + d.phase);
@@ -345,10 +349,13 @@ function stepObject(o, t, dt, car, speed) {
   if (o.kind === 'gate') {
     const u = frac(t / d.period + d.phase);
     let target = u < d.openFrac ? 4.6 : 0;
-    // never close onto the car: hold the gate up while the car is underneath
+    // closing on a truck underneath: come down onto the cab, press it into its springs (pinned to the
+    // ground), then hold there; it lifts again on its own rhythm
     const under = loc && Math.abs(loc.lz) < 3.2 && Math.abs(loc.lx) < d.w / 2 + 1;
-    if (under && target < o.lift) target = o.lift;
-    o.lift += Math.max(-6 * dt, Math.min(6 * dt, target - o.lift));
+    if (under) target = Math.max(target, GATE_PIN_LIFT);
+    // settle onto a truck slowly (a slam would kick it about), otherwise move briskly
+    const down = under && o.lift < GATE_PIN_LIFT + 0.6 ? 1.5 : 6;
+    o.lift += Math.max(-down * dt, Math.min(6 * dt, target - o.lift));
     o.body.setNextKinematicTranslation(at(0, 1.6 + o.lift, 0));
   } else if (o.kind === 'sweeper') {
     // travels between 0.5 m over the middle and the road edge on its own side

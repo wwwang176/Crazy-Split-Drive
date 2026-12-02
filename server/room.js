@@ -199,9 +199,9 @@ export class Room {
     return ids.length === prev.size && ids.every((id) => prev.has(id));
   }
 
-  record(skipped, timeMs) {
+  record(skipped, timeMs, cargo = null) {
     const r = this.run;
-    r.levels.push({ levelNo: r.levelNo, seed: r.seed, timeMs, resets: r.cur.resets, resetBy: { ...r.cur.resetBy }, skipped });
+    r.levels.push({ levelNo: r.levelNo, seed: r.seed, timeMs, resets: r.cur.resets, resetBy: { ...r.cur.resetBy }, skipped, cargo });
   }
 
   hostProgress({ elapsedMs, checkpoint } = {}) {
@@ -213,14 +213,17 @@ export class Room {
     }
   }
 
-  hostFinish({ timeMs } = {}) {
+  hostFinish({ timeMs, cargo } = {}) {
     if (this.phase !== 'playing') return;
     const t = Number.isFinite(timeMs) && timeMs >= 0 ? Math.round(timeMs) : this.run.elapsedMs;
-    this.record(false, t);
+    // boxes delivered: a fun stat only (spec §16), never a condition for clearing the level
+    const okInt = (n) => Number.isInteger(n) && n >= 0 && n <= 50;
+    const c = cargo && okInt(cargo.total) && okInt(cargo.delivered) && cargo.delivered <= cargo.total ? { delivered: cargo.delivered, total: cargo.total } : null;
+    this.record(false, t, c);
     this.run.cleared++;
     this.run.elapsedMs = t;
     const top = this.topResetter(this.run.cur.resetBy);
-    this.summary = { levelNo: this.run.levelNo, timeMs: t, resets: this.run.cur.resets, top, falls: this.run.cur.resetBy.fall ?? 0 };
+    this.summary = { levelNo: this.run.levelNo, timeMs: t, resets: this.run.cur.resets, top, falls: this.run.cur.resetBy.fall ?? 0, cargo: c };
     this.phase = 'summary';
     this.summaryTimer = setTimeout(() => this.next(), LIMITS.summaryMs);
     this.changed();
@@ -330,7 +333,8 @@ export class Room {
       resetKing: players[0] ?? null,
       fastest: fastest ? { levelNo: fastest.levelNo, timeMs: fastest.timeMs } : null,
       players,
-      levels: done.map((l) => ({ levelNo: l.levelNo, timeMs: l.timeMs, resets: l.resets })),
+      levels: done.map((l) => ({ levelNo: l.levelNo, timeMs: l.timeMs, resets: l.resets, cargo: l.cargo })),
+      cargo: done.reduce((n, l) => ({ delivered: n.delivered + (l.cargo?.delivered ?? 0), total: n.total + (l.cargo?.total ?? 0) }), { delivered: 0, total: 0 }),
     };
   }
 

@@ -11,7 +11,7 @@ beforeAll(async () => {
 const seeds = Array.from({ length: 30 }, (_, k) => (k + 1) * 7919);
 
 // Spec §14: trails roll up and down (relief field), not only at obstacles.
-test('trails roll: a good share of trail length is on a slope', () => {
+test('trails roll: a good share of the plain trail between obstacles is on a slope', () => {
   let sloped = 0;
   let total = 0;
   for (const seed of seeds) {
@@ -20,22 +20,23 @@ test('trails roll: a good share of trail length is on a slope', () => {
       for (const r of s.routes)
         for (const seg of r.segments)
           for (let i = 1; i < seg.length; i++) {
+            if (seg[i].piece) continue; // obstacles sit on level ground by design
             const run = Math.hypot(seg[i].x - seg[i - 1].x, seg[i].z - seg[i - 1].z);
             total += run;
-            if (!seg[i].piece && Math.abs(seg[i].y - seg[i - 1].y) / (run || 1) > 0.04) sloped += run;
+            if (Math.abs(seg[i].y - seg[i - 1].y) / (run || 1) > 0.04) sloped += run;
           }
   }
   expect(sloped / total).toBeGreaterThan(0.2);
 });
 
-// Spec §14: about three times the obstacles of the first version (≈1 per route then).
-test('obstacles are dense: at least 3 per route on average', () => {
-  let routes = 0;
+// Spec §14 / §16: obstacles are dense — about one per 100 m of trail (three times the first version's density)
+test('obstacles are dense: about one every 100 m of trail', () => {
+  let length = 0;
   let pieces = 0;
   for (const seed of seeds) {
-    for (const s of generateLevel(seed).sections) for (const r of s.routes) [routes, pieces] = [routes + 1, pieces + r.pieces.length];
+    for (const s of generateLevel(seed).sections) for (const r of s.routes) [length, pieces] = [length + r.length, pieces + r.pieces.length];
   }
-  expect(pieces / routes).toBeGreaterThanOrEqual(3);
+  expect((100 * pieces) / length).toBeGreaterThan(0.85);
 });
 
 // Spec §14: banks beside a trail are too steep to drive up, head-on or at an angle.

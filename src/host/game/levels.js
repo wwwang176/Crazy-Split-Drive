@@ -20,6 +20,7 @@ export function buildLevelFor(R, world, scene, seed) {
     resetPose: (cp) => phys.resetPose(cp),
     syncView: () => view.sync(),
     mapData: toMapData(level),
+    terrain: phys.terrain,
     dispose: () => view.dispose(),
   };
 }

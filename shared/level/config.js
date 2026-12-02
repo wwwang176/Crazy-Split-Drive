@@ -12,15 +12,16 @@ export const LEVEL = {
   sections: [3, 4],
   // §13 tangled routes between small discs
   discR: 3.5,
-  apron: 8, // flat dirt around a disc so a team can swing round to any trail
-  discDistance: [160, 230],
+  apron: 14, // flat dirt around a disc so a team can swing round to any trail (banks start beyond it)
+  discDistance: [190, 280],
   discTurn: 55, // ± degrees the next disc's bearing drifts
   leaveDisc: 14,
   turnDeg: [40, 200],
   turnRadius: [16, 45],
   corridorHalf: 70,
   homeRadius: 18,
-  straightLen: [25, 115], // straights between turns (obstacles are dropped onto these)
+  straightLen: [45, 150], // straights between turns (obstacles are dropped onto these)
+  piecesPerRoute: [4, 6], // obstacles wanted on each route (about three times the first version)
   approach: 60,
   hubRadius: 32, // around a disc routes may overlap freely
   crossClear: 1,
@@ -44,5 +45,19 @@ export const LEVEL = {
   terrainMargin: 110,
   ridgeSlope: 0.9, // embankment side slope (≈42°)
   plazaSlope: 0.35,
+  // banks: some stretches run between hillsides instead of on a ridge (spec §12)
+  bankShare: 0, // noise threshold: 0 ≈ half the map in bank mode
+  bankModeScale: 200, // m, size of ridge / bank regions
+  bankEdge: 2.0, // m past the trail half-width (dirt edge 1.2 m) before a bank starts
+  bankSlope: 1.4, // ≈54°: a car at full throttle cannot climb it (0.9 it can)
+  bankHeight: 5.5,
+  bankCrest: 4,
+  bankCapSlope: 1.6, // steepest rise allowed next to any trail or disc apron
   carveDepth: 12,
+  // relief: hills and dips between obstacles (spec §14)
+  reliefClear: 4, // m between a bump's rim and an obstacle / disc apron
+  reliefRadius: [26, 90], // m
+  reliefGrade: [0.08, 0.13], // peak grade of one bump
+  reliefTries: 700,
+  reliefMax: 90,
 };

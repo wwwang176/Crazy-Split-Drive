@@ -1,14 +1,23 @@
 import { createCar, createWorld } from '../../src/host/game/vehicle.js';
-import { createLevelPhysics } from '../../src/host/game/levelPhysics.js';
+import { boulderX, createLevelPhysics } from '../../src/host/game/levelPhysics.js';
 import { toLocal, toWorld } from '../../shared/level/generate.js';
 
 const DT = 1 / 60;
 
-/**
- * Drive a whole level like a team would, using the players' binary buttons: follow the chosen
- * route of each section from disc to disc, wait for timing obstacles, stop on elevators, reset
- * after a fall or when hung up. pick(sectionIndex, nRoutes) → route index.
- */
+/** Lateral line through a slalom: from the middle into each row's opening and back out. */
+function slalomX(m, lz) {
+  const rowZ = (k) => m.lead + k * m.gap;
+  const open = (k) => m.first * (k % 2 ? -1 : 1) * m.amp;
+  const ease = (t) => (1 - Math.cos(Math.PI * Math.max(0, Math.min(1, t)))) / 2;
+  // line up with each opening well before its row, swing across in the middle of the gap
+  if (lz <= rowZ(0)) return open(0) * ease((lz - 2) / (m.lead - 7));
+  const last = m.rows - 1;
+  if (lz >= rowZ(last)) return open(last) * (1 - ease((lz - rowZ(last) - 3) / (m.lead - 5)));
+  const k = Math.floor((lz - m.lead) / m.gap);
+  const f = (lz - rowZ(k)) / m.gap;
+  return open(k) + (open(k + 1) - open(k)) * ease((f - 0.12) / 0.6);
+}
+
 export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, trace = null, onReset = null } = {}) {
   const world = createWorld(R);
   const phys = createLevelPhysics(R, world, level);
@@ -26,7 +35,9 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
   });
   const mine = (o) => ids.includes(o.def.route);
   const objs = (k) => phys.objects.filter((o) => o.kind === k && mine(o));
-  const [elevators, gates, sweepers, pendulums] = ['elevator', 'gate', 'sweeper', 'pendulum'].map(objs);
+  const [elevators, gates, sweepers, pendulums, spinners, boulders] = ['elevator', 'gate', 'sweeper', 'pendulum', 'spinner', 'boulder'].map(objs);
+  const slaloms = level.objects.filter((o) => o.kind === 'slalom' && ids.includes(o.route));
+  const pieceAt = (route, s) => level.sections.flatMap((x) => x.routes).find((r) => r.id === route)?.segments.flat().find((q) => q.s >= s)?.piece;
   const gaps = level.sections.flatMap((s, k) => s.routes[pick(k, s.routes.length)].breaks.filter((b) => b.kind === 'gap').map((b) => ({ ...b, route: ids[k] })));
   let i = 0;
   let checkpoint = 0;
@@ -46,6 +57,7 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
     const p = car.position();
     let best = i;
     for (let k = i; k < Math.min(path.length, i + 25); k++) {
+      if (path[k].sec > checkpoint) break; // reach the disc before taking the next section's trail
       if (Math.hypot(path[k].x - p.x, path[k].z - p.z) < Math.hypot(path[best].x - p.x, path[best].z - p.z)) best = k;
     }
     i = best;
@@ -65,11 +77,37 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
       const lp = toLocal(o.def.x, o.def.z, o.def.yaw, tgt.x, tgt.z);
       tgt = toWorld(o.def.x, o.def.z, o.def.yaw, -o.def.side * 4, lp.lz);
     }
+    for (const o of spinners) {
+      const d = o.def;
+      if (!onMine(o) || path[j].route !== here.route || path[j].s < d.s - 16 || path[j].s > d.s + 10) continue;
+      const lp = toLocal(d.x, d.z, d.yaw, tgt.x, tgt.z);
+      tgt = toWorld(d.x, d.z, d.yaw, 3.8, lp.lz);
+    }
+    for (const m of slaloms) {
+      if (m.route !== here.route || path[j].route !== here.route) continue;
+      const end = m.lead * 2 + (m.rows - 1) * m.gap;
+      if (path[j].s < m.s || path[j].s > m.s + end) continue;
+      const lp = toLocal(m.x, m.z, m.yaw, tgt.x, tgt.z);
+      tgt = toWorld(m.x, m.z, m.yaw, slalomX(m, lp.lz), lp.lz);
+    }
     let err = Math.atan2(tgt.x - p.x, tgt.z - p.z) - car.yaw();
     err = Math.atan2(Math.sin(err), Math.cos(err));
     const c = { left: err > 0.03, right: err < -0.03, throttle: false, brake: false, clutch: false };
     let target = Math.abs(err) > 0.5 || (here.w ?? 8) < 6 ? 5 : sNow < 20 ? 6 : 8;
-    if (Math.abs(err) > 1 && sNow < 16) target = 2.5; // swing round on the disc apron at full lock
+    if (Math.abs(err) > 1 && sNow < 30) target = 2.5; // swing round on the disc apron at full lock
+    // a hairpin ahead (typically leaving a disc the other way): slow down before it, not in it
+    {
+      let k = i;
+      let run = 0;
+      while (k < path.length - 2 && run < 22) {
+        run += Math.hypot(path[k + 1].x - path[k].x, path[k + 1].z - path[k].z);
+        k++;
+      }
+      const h0 = Math.atan2(path[Math.min(i + 1, path.length - 1)].x - here.x, path[Math.min(i + 1, path.length - 1)].z - here.z);
+      const h1 = Math.atan2(path[k + 1].x - path[k].x, path[k + 1].z - path[k].z);
+      const turn = Math.abs(Math.atan2(Math.sin(h1 - h0), Math.cos(h1 - h0)));
+      if (turn > 1.6) target = Math.min(target, 3);
+    }
     for (const g of gaps) if (g.route === here.route && sNow > g.from - 45 && sNow < g.to) target = 15;
     for (const e of elevators) {
       const d = e.def;
@@ -104,6 +142,42 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
       if (clear && enter < 2.5) committed.add(o);
       else if (!clear) target = sNow > d.s - 9 ? 0 : 4;
     }
+    const v0 = Math.max(0, car.speed());
+    const tAt = (dist) => {
+      if (dist <= 0) return 0;
+      const tCap = Math.max(0, (8 - v0) / 4);
+      const dCap = v0 * tCap + 2 * tCap * tCap;
+      if (dist <= dCap) return (-v0 + Math.sqrt(v0 * v0 + 8 * dist)) / 4;
+      return tCap + (dist - dCap) / 8;
+    };
+    // wait for a gap: sample the crossing ahead, go only when the hazard keeps clear of the car throughout
+    const timed = (o, reach, waitAt, hit) => {
+      const d = o.def;
+      if (!onMine(o) || sNow < d.s - reach - 16 || sNow > d.s + 4 || committed.has(o)) return;
+      const t0 = phys.time();
+      const enter = Math.max(0, tAt(d.s - reach - sNow));
+      const exit = tAt(d.s + reach - sNow);
+      let clear = true;
+      for (let k = 0; k <= 16; k++) {
+        const f = k / 16;
+        const tt = t0 + enter + (exit - enter) * f;
+        const lz = -reach + 2 * reach * f;
+        if (hit(d, tt, lz)) clear = false;
+      }
+      if (clear && enter < 2.5) committed.add(o);
+      else if (!clear) target = sNow > d.s - waitAt ? 0 : 4;
+    };
+    for (const o of boulders) {
+      timed(o, o.def.radius + 2.6, 8, (d, tt) => {
+        const x = boulderX(d, tt);
+        return x !== null && Math.abs(x) < d.radius + 1.6;
+      });
+    }
+    const piece = pieceAt(here.route, sNow + 6);
+    if (piece === 'moguls' || pieceAt(here.route, sNow) === 'moguls') target = Math.min(target, 5);
+    if (piece === 'crates' || pieceAt(here.route, sNow) === 'crates') target = Math.max(target, 10);
+    if (piece === 'spinner' || pieceAt(here.route, sNow) === 'spinner') target = Math.min(target, 5);
+    if (piece === 'slalom' || pieceAt(here.route, sNow) === 'slalom') target = Math.min(target, 4.5);
     const v = car.speed();
     if (v < target - 0.5) c.throttle = true;
     if (v > target + 1.5 || (target === 0 && v > 0.3)) c.brake = true;

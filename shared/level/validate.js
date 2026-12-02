@@ -62,6 +62,20 @@ export function validateLevel(level, { terrain = true } = {}) {
               err(`terrain above trail at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
               break outer;
             }
+            // banks must not creep onto the trail's width either
+            const nb = seg[i + 1] ?? seg[i - 1];
+            if (nb && !p.deck) {
+              const L = Math.hypot(nb.x - p.x, nb.z - p.z) || 1;
+              const [nx, nz] = [(nb.z - p.z) / L, -(nb.x - p.x) / L];
+              const lean = ((p.gx ?? 0) * nx + (p.gz ?? 0) * nz) * (p.w / 2); // trails lean with the hillside
+              for (const side of [-1, 1]) {
+                const he = t.heightAt(p.x + nx * side * (p.w / 2), p.z + nz * side * (p.w / 2));
+                if (he > p.y + side * lean + 0.15) {
+                  err(`terrain on the trail edge at ${p.x.toFixed(0)},${p.z.toFixed(0)} (+${(he - p.y).toFixed(2)})`);
+                  break outer;
+                }
+              }
+            }
             const midBridge = p.carve && seg[i - 3]?.carve && seg[i + 3]?.carve;
             if (midBridge && h > p.y - 4) {
               err(`no valley under bridge at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
@@ -118,7 +132,9 @@ function crossingRules(s, A, B, err, tag) {
         const [ax, az] = tangent(P, i);
         const [bx, bz] = tangent(Q, j);
         if (Math.acos(Math.min(1, Math.abs(ax * bx + az * bz))) < LEVEL.crossMinDeg * DEG - 1e-6) return err(`${where}: shallow crossing`);
-        if (Math.abs(p.y - q.y) > 0.25) return err(`${where}: crossing heights differ (${p.y.toFixed(2)} vs ${q.y.toFixed(2)})`);
+        // the closest samples can sit a few metres apart on sloping ground: allow the grade over that gap
+        const d = Math.hypot(p.x - q.x, p.z - q.z);
+        if (Math.abs(p.y - q.y) > 0.25 + LEVEL.gradeMax * d) return err(`${where}: crossing heights differ (${p.y.toFixed(2)} vs ${q.y.toFixed(2)} at ${d.toFixed(1)} m)`);
       }
     }
   }
@@ -133,10 +149,12 @@ function sectionSeparation(level, err) {
       const P = sections[a].routes.flatMap((r) => r.segments.flat());
       const Q = sections[b].routes.flatMap((r) => r.segments.flat());
       for (const p of P) {
-        if (shared && Math.hypot(p.x - shared.x, p.z - shared.z) < LEVEL.sharedDiscFree) continue;
+        // near the shared disc plain trails may meet, but obstacles still keep clear of the other section
+        const pShared = shared && Math.hypot(p.x - shared.x, p.z - shared.z) < LEVEL.sharedDiscFree;
         for (const q of Q) {
           if (Math.abs(q.x - p.x) > 25 || Math.abs(q.z - p.z) > 25) continue;
-          if (shared && Math.hypot(q.x - shared.x, q.z - shared.z) < LEVEL.sharedDiscFree) continue;
+          const qShared = shared && Math.hypot(q.x - shared.x, q.z - shared.z) < LEVEL.sharedDiscFree;
+          if ((pShared || qShared) && !p.piece && !q.piece) continue;
           if (Math.hypot(q.x - p.x, q.z - p.z) < Math.max(p.w / 2, p.env ?? 0) + Math.max(q.w / 2, q.env ?? 0) + 2) {
             return err(`sections ${a}/${b} touch at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
           }

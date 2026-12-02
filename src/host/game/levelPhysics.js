@@ -83,6 +83,44 @@ export function createLevelPhysics(R, world, level, opts = {}) {
     } else if (def.kind === 'wall') {
       fixedBox(def, def.hx, def.hy, def.hz, 0, def.y, 0);
       objects.push({ kind: 'wall', def, body: null, shape: { type: 'box', hx: def.hx, hy: def.hy, hz: def.hz } });
+    } else if (def.kind === 'spinner') {
+      // free-turning door: only spins about its vertical axis, damped so it settles after a push
+      const w = toWorld(def.x, def.z, def.yaw ?? 0, 0, 0);
+      const body = world.createRigidBody(
+        R.RigidBodyDesc.dynamic()
+          .setTranslation(w.x, def.y + 1.0, w.z)
+          .setRotation(yawQ((def.yaw ?? 0) + def.start))
+          .lockTranslations()
+          .enabledRotations(false, true, false)
+          .setAngularDamping(1.2),
+      );
+      const inner = 0.9;
+      const half = (def.arm - inner) / 2;
+      for (let k = 0; k < 3; k++) {
+        const a = (k * 2 * Math.PI) / 3; // three arms: a car fits between two of them
+        world.createCollider(
+          R.ColliderDesc.cuboid(0.2, 0.6, half)
+            .setTranslation(Math.sin(a) * (inner + half), 0, Math.cos(a) * (inner + half))
+            .setRotation(yawQ(a))
+            .setDensity(60),
+          body,
+        );
+      }
+      fixedBox(def, 0.6, 1.5, 0.6, 0, def.y + 1.5, 0); // hub
+      objects.push({ kind: 'spinner', def, body, shape: { type: 'cross', arm: def.arm, inner, hy: 0.6, hw: 0.2 } });
+    } else if (def.kind === 'post') {
+      fixedBox(def, def.hx, def.hy, def.hz, def.x0 ?? 0, def.y + def.hy, 0);
+      objects.push({ kind: 'post', def, body: null, shape: { type: 'box', hx: def.hx, hy: def.hy, hz: def.hz } });
+    } else if (def.kind === 'boulder') {
+      const body = kin(def, 0, -30, 0);
+      world.createCollider(R.ColliderDesc.ball(def.radius).setRestitution(0.3), body);
+      objects.push({ kind: 'boulder', def, body, shape: { type: 'ball', r: def.radius }, roll: 0 });
+    } else if (def.kind === 'crate') {
+      const w = toWorld(def.x, def.z, def.yaw ?? 0, 0, 0);
+      const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(w.x, def.y, w.z).setRotation(yawQ(def.yaw ?? 0)).setLinearDamping(0.2).setAngularDamping(0.4));
+      const hs = def.size / 2 - 0.02;
+      world.createCollider(R.ColliderDesc.cuboid(hs, hs, hs).setDensity(10).setFriction(0.3), body);
+      objects.push({ kind: 'crate', def, body, shape: { type: 'box', hx: hs, hy: hs, hz: hs } });
     } else if (def.kind === 'seesaw') {
       const body = kin(def, 0, 0, 0);
       body.setRotation(qmul(yawQ(def.yaw ?? 0), rotX(-def.angle)), true);
@@ -255,6 +293,18 @@ function splitBySurface(seg) {
   return runs;
 }
 
+/** Boulder lateral position at time t, or null while it waits off the trail. */
+export function boulderX(d, t) {
+  const u = frac(t / d.period + d.phase);
+  const roll = 0.6; // share of the period spent rolling across
+  if (u > roll) return null;
+  return d.dir * (-d.span + (2 * d.span * u) / roll);
+}
+
+export function rotZ(a) {
+  return { x: 0, y: 0, z: Math.sin(a / 2), w: Math.cos(a / 2) };
+}
+
 export function rotX(a) {
   return { x: Math.sin(a / 2), y: 0, z: 0, w: Math.cos(a / 2) };
 }
@@ -316,6 +366,16 @@ function stepObject(o, t, dt, car, speed) {
       if (o.top <= d.y) o.state = 'down';
     }
     o.body.setNextKinematicTranslation({ ...at(0, 0, 0), y: o.top - 0.5 });
+  } else if (o.kind === 'boulder') {
+    const x = boulderX(d, t);
+    o.x = x;
+    if (x === null) o.body.setNextKinematicTranslation(at(0, -30, 0));
+    else {
+      o.roll = (o.roll ?? 0) + ((x - (o.lastX ?? x)) / d.radius);
+      o.body.setNextKinematicTranslation(at(x, d.radius, 0));
+      o.body.setNextKinematicRotation(qmul(yawQ(h), rotZ(-o.roll)));
+    }
+    o.lastX = x;
   } else if (o.kind === 'seesaw') {
     const on = loc && Math.abs(loc.lx) < d.w / 2 + 1 && Math.abs(loc.lz) < d.len / 2 + 1;
     // settle toward whichever end the car will meet next (works from either direction and after a reset)

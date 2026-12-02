@@ -14,9 +14,11 @@ function frames(seg) {
     const nx = tz; // left normal (+x when heading +z)
     const nz = -tx;
     const h = p.w / 2;
+    // trails on a hillside lean with it (gx, gz: slope of the relief field), so crossing trails meet flush
+    const lean = ((p.gx ?? 0) * nx + (p.gz ?? 0) * nz) * h;
     return {
-      L: [p.x + nx * h, p.y, p.z + nz * h],
-      R: [p.x - nx * h, p.y, p.z - nz * h],
+      L: [p.x + nx * h, p.y + lean, p.z + nz * h],
+      R: [p.x - nx * h, p.y - lean, p.z - nz * h],
     };
   });
 }

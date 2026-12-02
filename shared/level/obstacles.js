@@ -277,6 +277,127 @@ export const OBSTACLES = {
       };
     },
   },
+
+  // ---- added in the density pass (spec §14) ----
+
+  moguls: {
+    params: (rng, ext) => ({
+      length: ext === 'min' ? 36 : ext === 'max' ? 60 : rng.range(36, 60),
+      lambda: ext === 'min' ? 7 : ext === 'max' ? 9 : rng.range(7, 9),
+      amp: ext === 'min' ? 0.45 : ext === 'max' ? 0.7 : rng.range(0.45, 0.7),
+    }),
+    build({ length, lambda, amp }) {
+      const n = Math.max(3, Math.round(length / lambda));
+      const L = n * lambda;
+      const A = Math.min(amp, (0.29 * lambda) / Math.PI); // peak grade ≤ 0.29
+      // 1 m samples so the bumps keep their shape
+      const N = Math.ceil(L);
+      const pts = Array.from({ length: N + 1 }, (_, i) => {
+        const z = (L * i) / N;
+        const y = i === N ? 0 : A * Math.sin((Math.PI * z) / lambda) ** 2;
+        return { z, x: 0, y, bump: y, w: W, steep: true };
+      });
+      return { length: L, segments: [pts], objects: [], envelope: W / 2 };
+    },
+  },
+
+  spinner: {
+    // revolving door: three free-turning arms round a hub in the middle; push through either side
+    params: (rng, ext) => ({ arm: ext === 'min' ? 5 : ext === 'max' ? 6 : rng.range(5, 6), start: rng.range(0, Math.PI / 2) }),
+    build({ arm, start }) {
+      const w = 13;
+      const L = 36;
+      return {
+        length: L,
+        segments: [
+          [
+            ...run(0, 6, (t) => ({ w: W + (w - W) * smooth(t) })).slice(0, -1),
+            ...straight(6, L - 6, 0, { w }).slice(0, -1),
+            ...run(L - 6, L, (t) => ({ w: w + (W - w) * smooth(t) })),
+          ],
+        ],
+        objects: [{ kind: 'spinner', z: L / 2, x: 0, y: 0, arm, start }],
+        envelope: w / 2 + 0.5,
+      };
+    },
+  },
+
+  slalom: {
+    params: (rng, ext) => ({
+      rows: ext === 'min' ? 3 : ext === 'max' ? 4 : rng.int(3, 4),
+      first: rng.chance(0.5) ? 1 : -1,
+    }),
+    build({ rows, first }) {
+      const w = 13;
+      const gap = 24; // m between rows of posts; the way through alternates sides
+      const lead = 16;
+      const L = lead + (rows - 1) * gap + lead;
+      const objects = [];
+      for (let k = 0; k < rows; k++) {
+        const open = first * (k % 2 ? -1 : 1) * 3; // centre of the 5.4 m opening
+        for (let x = -w / 2 + 0.4; x <= w / 2 - 0.4 + 1e-6; x += 1.15) {
+          if (Math.abs(x - open) < 2.7) continue;
+          objects.push({ kind: 'post', z: lead + k * gap, x, y: 0, hx: 0.25, hy: 0.7, hz: 0.25 });
+        }
+      }
+      return {
+        length: L,
+        segments: [
+          [
+            ...run(0, 5, (t) => ({ w: W + (w - W) * smooth(t) })).slice(0, -1),
+            ...straight(5, L - 5, 0, { w }).slice(0, -1),
+            ...run(L - 5, L, (t) => ({ w: w + (W - w) * smooth(t) })),
+          ],
+        ],
+        // marker (no body) at the piece start: the way through, for the autopilot
+        objects: [...objects, { kind: 'slalom', z: 0, x: 0, y: 0, lead, gap, rows, first, amp: 3 }],
+        envelope: w / 2 + 0.5,
+      };
+    },
+  },
+
+  boulders: {
+    params: (rng, ext) => ({
+      count: ext === 'min' ? 1 : ext === 'max' ? 3 : rng.int(1, 3),
+      period: ext === 'min' ? 4 : ext === 'max' ? 6 : rng.range(4, 6),
+      phase: rng.next(),
+      dir: rng.chance(0.5) ? 1 : -1,
+    }),
+    build({ count, period, phase, dir }) {
+      const L = 22 + count * 14;
+      return {
+        length: L,
+        segments: [straight(0, L)],
+        objects: Array.from({ length: count }, (_, i) => ({
+          kind: 'boulder',
+          z: 18 + i * 14,
+          x: 0,
+          y: 0,
+          radius: 1.3,
+          span: 9, // rolls from −span to +span across the trail, then waits off to the side
+          period: period * (1 + 0.13 * i),
+          phase: (phase + i * 0.41) % 1,
+          dir: i % 2 ? -dir : dir,
+        })),
+        envelope: W / 2 + 1,
+      };
+    },
+  },
+
+  crates: {
+    params: (rng, ext) => ({ walls: ext === 'min' ? 1 : ext === 'max' ? 3 : rng.int(1, 3) }),
+    build({ walls }) {
+      const L = 16 + walls * 12;
+      const objects = [];
+      for (let k = 0; k < walls; k++) {
+        const z = 12 + k * 12;
+        const off = k % 2 ? 0.55 : 0;
+        for (let x = -3.2 + off; x <= 3.2; x += 0.9) objects.push({ kind: 'crate', z, x, y: 0.4, size: 0.8 });
+        for (let x = -2.75 + off; x <= 2.75; x += 0.9) objects.push({ kind: 'crate', z, x, y: 1.2, size: 0.8 });
+      }
+      return { length: L, segments: [straight(0, L)], objects, envelope: W / 2 };
+    },
+  },
 };
 
 export const OBSTACLE_TYPES = Object.keys(OBSTACLES);

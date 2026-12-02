@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { buildTerrain, roadIndex, toWorld } from '../../../shared/level/generate.js';
 import { createRng } from '../../../shared/rng.js';
 import { roadSkirt, roadTop } from './roadGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const textures = {};
 function canvasTex(key, draw, size = 128) {
@@ -106,6 +107,8 @@ export function createLevelView(scene, level, phys) {
   const gravelMat = new THREE.MeshStandardMaterial({ map: gravelTex(), roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
   const deckMat = new THREE.MeshStandardMaterial({ map: planks(), roughness: 0.9 });
   const beamMat = new THREE.MeshStandardMaterial({ color: 0x5a3d22, roughness: 1 });
+  const moundMat = new THREE.MeshStandardMaterial({ map: dirt(), color: 0xd8c39a, roughness: 1 });
+  const moundSide = new THREE.MeshStandardMaterial({ color: 0x9c7c55, roughness: 1 });
 
   // ---- trails (dirt on the terrain) and built decks (wood) ----
   for (const s of level.sections) {
@@ -120,9 +123,10 @@ export function createLevelView(scene, level, phys) {
           if (part.length >= 2) {
             if (first.deck) {
               const t = roadTop(part);
-              add(new THREE.Mesh(geo(t.positions, t.indices, t.uvs), deckMat), true, true);
+              const dirtDeck = first.deck === 'dirt';
+              add(new THREE.Mesh(geo(t.positions, t.indices, t.uvs), dirtDeck ? moundMat : deckMat), true, true);
               const k = roadSkirt(part, 0.8);
-              add(new THREE.Mesh(geo(k.positions, k.indices), beamMat), true, true);
+              add(new THREE.Mesh(geo(k.positions, k.indices), dirtDeck ? moundSide : beamMat), true, true);
             } else {
               const wide = part.map((p) => ({ ...p, y: p.y + 0.03, w: p.w + 2.4 }));
               const t = roadTop(wide);
@@ -168,11 +172,15 @@ export function createLevelView(scene, level, phys) {
     wall: new THREE.MeshStandardMaterial({ color: 0x8a8378, roughness: 1, flatShading: true }),
     seesaw: new THREE.MeshStandardMaterial({ map: planks() }),
     pendulum: new THREE.MeshStandardMaterial({ color: 0x77736c, roughness: 1, flatShading: true }),
+    spinner: new THREE.MeshStandardMaterial({ map: stripes('#d9a020', '#2b2b2b') }),
+    post: new THREE.MeshStandardMaterial({ map: stripes('#d23a3a', '#f2f2f2') }),
+    boulder: new THREE.MeshStandardMaterial({ color: 0x8a8278, roughness: 1, flatShading: true }),
+    crate: new THREE.MeshStandardMaterial({ map: planks(), color: 0xe0b070 }),
   };
   const postMat = new THREE.MeshStandardMaterial({ color: 0x5a3d22, roughness: 1 });
   for (const o of phys.objects) {
     const sh = o.shape;
-    const g = sh.type === 'ball' ? new THREE.DodecahedronGeometry(sh.r * 1.05, 1) : new THREE.BoxGeometry(sh.hx * 2, sh.hy * 2, sh.hz * 2);
+    const g = sh.type === 'ball' ? new THREE.DodecahedronGeometry(sh.r * 1.05, 1) : sh.type === 'cross' ? crossGeometry(sh) : new THREE.BoxGeometry(sh.hx * 2, sh.hy * 2, sh.hz * 2);
     if (sh.oy) g.translate(0, sh.oy, 0);
     const mesh = add(new THREE.Mesh(g, mats[o.kind] ?? mats.wall), true, true);
     const d = o.def;
@@ -184,6 +192,10 @@ export function createLevelView(scene, level, phys) {
       return m;
     };
     if (o.kind === 'wall') place(mesh, 0, d.y, 0);
+    if (o.kind === 'post') place(mesh, 0, d.y + d.hy, 0);
+    if (o.kind === 'spinner') {
+      place(add(new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.9, 2.8, 10), postMat), true), 0, d.y + 1.4, 0);
+    }
     if (o.kind === 'gate') {
       for (const sx of [-1, 1]) place(add(new THREE.Mesh(new THREE.BoxGeometry(0.6, 8, 0.6), postMat), true), sx * (d.w / 2 + 0.4), d.y + 4, 0);
     }
@@ -300,6 +312,20 @@ export function createLevelView(scene, level, phys) {
       });
     },
   };
+}
+
+/** Revolving door: three arms round the hub, as one geometry. */
+function crossGeometry({ arm, inner, hy, hw }) {
+  const parts = [];
+  const half = (arm - inner) / 2;
+  for (let k = 0; k < 3; k++) {
+    const a = (k * 2 * Math.PI) / 3;
+    const g = new THREE.BoxGeometry(hw * 2, hy * 2, half * 2);
+    g.translate(0, 0, inner + half);
+    g.rotateY(a);
+    parts.push(g);
+  }
+  return mergeGeometries(parts);
 }
 
 function textSprite(text, color, width = 256) {

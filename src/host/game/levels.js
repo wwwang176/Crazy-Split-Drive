@@ -22,6 +22,7 @@ export function buildLevelFor(R, world, scene, seed) {
     bodies: () => phys.objects.filter((o) => o.body).map((o) => o.body),
     mapData: toMapData(level),
     terrain: phys.terrain,
+    objects: phys.objects,
     dispose: () => view.dispose(),
   };
 }

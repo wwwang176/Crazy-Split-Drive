@@ -251,10 +251,16 @@ export function createLevelView(scene, level, phys) {
     post: new THREE.MeshStandardMaterial({ map: stripes('#c96b5f', '#efe9df'), roughness: 1 }),
     cannonball: new THREE.MeshStandardMaterial({ color: 0x4a4744, roughness: 0.8, flatShading: true }),
     crate: new THREE.MeshStandardMaterial({ map: planks(), color: 0xf0dcc0, roughness: 1 }),
+    plank: new THREE.MeshStandardMaterial({ map: planks(), roughness: 1 }),
   };
   const postMat = new THREE.MeshStandardMaterial({ color: 0x8a6c50, roughness: 1, flatShading: true });
+  const specials = []; // per-frame updates for things that are not a single mirrored body
   for (const o of phys.objects) {
     const sh = o.shape;
+    if (sh.type === 'none') {
+      buildSpecial(o);
+      continue;
+    }
     const g = sh.type === 'ball' ? new THREE.IcosahedronGeometry(sh.r * 1.05, 1) : sh.type === 'cross' ? crossGeometry(sh) : new THREE.BoxGeometry(sh.hx * 2, sh.hy * 2, sh.hz * 2);
     if (sh.oy) g.translate(0, sh.oy, 0);
     const mesh = add(new THREE.Mesh(g, mats[o.kind] ?? mats.wall), true, true);
@@ -312,6 +318,124 @@ export function createLevelView(scene, level, phys) {
       pivot.position.set(d.x, d.y - 3.3, d.z);
     }
     if (o.body) mirrors.push({ o, mesh });
+  }
+
+  function buildSpecial(o) {
+    const d = o.def;
+    const yaw = d.yaw ?? 0;
+    const at = (lx, lz) => toWorld(d.x, d.z, yaw, lx, lz);
+    const wood = new THREE.MeshStandardMaterial({ map: planks(), roughness: 1 });
+    const box = (w, h, l, mat, lx, y, lz, rot = yaw) => {
+      const m = add(new THREE.Mesh(new THREE.BoxGeometry(w, h, l), mat), true, true);
+      const p = at(lx, lz);
+      m.position.set(p.x, y, p.z);
+      m.rotation.y = rot;
+      return m;
+    };
+    if (o.kind === 'rails') {
+      // two planks a wheel wide, on beams and posts down into the pit
+      for (const sx of [-1, 1]) box(d.railW, 0.16, d.len, wood, (sx * d.gauge) / 2, d.y - 0.08, 0);
+      for (let z = -d.len / 2 + 1; z <= d.len / 2 - 1 + 1e-6; z += 3) {
+        box(d.gauge + d.railW + 0.4, 0.14, 0.3, postMat, 0, d.y - 0.25, z);
+        for (const sx of [-1, 1]) box(0.22, 6, 0.22, postMat, sx * (d.gauge / 2 + d.railW / 2 + 0.1), d.y - 3.3, z);
+      }
+    } else if (o.kind === 'fan') {
+      // a big fan on a mast facing across the trail, and streaks of wind blowing over it
+      const toRoad = yaw + (d.side > 0 ? Math.PI / 2 : -Math.PI / 2); // facing +x·side
+      const mast = box(0.35, 3.2, 0.35, postMat, 0, d.y + 1.6, 0);
+      void mast;
+      const head = new THREE.Group();
+      const p0 = at(0, 0);
+      head.position.set(p0.x, d.y + 3.4, p0.z);
+      head.rotation.y = toRoad;
+      root.add(head);
+      const metal = new THREE.MeshStandardMaterial({ color: 0x9aa3a8, roughness: 0.7, flatShading: true });
+      const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 1.2, 10), metal);
+      housing.rotation.x = Math.PI / 2;
+      housing.position.z = -0.4;
+      head.add(housing);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.08, 6, 24), metal);
+      ring.position.z = 0.35;
+      head.add(ring);
+      const rotor = new THREE.Group();
+      rotor.position.z = 0.35;
+      head.add(rotor);
+      const bladeMat = new THREE.MeshStandardMaterial({ color: 0xe9e4da, roughness: 0.8, flatShading: true, side: THREE.DoubleSide });
+      for (let k = 0; k < 3; k++) {
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.5, 0.06), bladeMat);
+        blade.position.y = 0.8;
+        const arm = new THREE.Group();
+        arm.rotation.z = (k * 2 * Math.PI) / 3;
+        arm.add(blade);
+        rotor.add(arm);
+      }
+      head.traverse((n) => n.isMesh && (n.castShadow = true));
+      // wind streaks: thin white dashes drifting across, as many and as bright as the gust is strong
+      const streakMat = new THREE.MeshBasicMaterial({ color: 0xf6fbff, transparent: true, opacity: 0, depthWrite: false });
+      const streaks = [];
+      const across = 8 / 2 + 3 + 6; // from the fan to past the far edge
+      for (let k = 0; k < 28; k++) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 3.2), streakMat);
+        m.rotation.y = toRoad;
+        root.add(m);
+        streaks.push({ m, lz: ((k * 0.618) % 1 - 0.5) * d.len, y: 0.5 + ((k * 0.37) % 1) * 2.4, off: (k * 0.29) % 1 });
+      }
+      specials.push(() => {
+        const t = phys.time();
+        rotor.rotation.z -= 0.05 + o.gust * 0.6;
+        streakMat.opacity = 0.18 + 0.7 * o.gust; // a faint draught always, bright in a gust
+        for (const st of streaks) {
+          const u = (t * (0.45 + 0.9 * o.gust) + st.off) % 1; // position across, fan → far side
+          const p = at(d.side * (1.5 + u * across), st.lz);
+          st.m.position.set(p.x, d.y + st.y, p.z);
+        }
+      });
+    } else if (o.kind === 'turntable') {
+      // the disc (follows its body) on a stone ring
+      const disc = add(new THREE.Mesh(new THREE.CylinderGeometry(d.radius, d.radius, 0.4, 40), new THREE.MeshStandardMaterial({ map: planks(), roughness: 1 })), false, true);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.02, d.radius * 2 - 0.6), new THREE.MeshStandardMaterial({ color: 0xd8c27a, roughness: 1 }));
+      stripe.position.y = 0.21; // a painted band across: shows which way it is pointing
+      disc.add(stripe);
+      const base = add(new THREE.Mesh(new THREE.TorusGeometry(d.radius + 0.15, 0.25, 6, 40), new THREE.MeshStandardMaterial({ color: 0xbdb6aa, roughness: 1, flatShading: true })), false, true);
+      const c = at(0, 0);
+      base.position.set(c.x, d.y - 0.15, c.z);
+      base.rotation.x = Math.PI / 2;
+      specials.push((pose) => {
+        const { p, q } = pose(o.body);
+        disc.position.set(p.x, p.y - 0.2, p.z);
+        disc.quaternion.set(q.x, q.y, q.z, q.w);
+      });
+    } else if (o.kind === 'ropeBridge') {
+      // posts at both ends and four ropes: two along the plank edges, two hand ropes above them
+      const half = d.w / 2 + 0.15;
+      for (const lz of [-d.len / 2, d.len / 2]) for (const sx of [-1, 1]) box(0.3, 2.4, 0.3, postMat, sx * half, d.y + 0.5, lz);
+      const ropeMat = new THREE.LineBasicMaterial({ color: 0x6b4f33 });
+      const n = o.planks.length;
+      const lines = [-1, 1].flatMap((sx) => [0, 1.1].map((up) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array((n + 2) * 3), 3));
+        const line = new THREE.Line(g, ropeMat);
+        line.frustumCulled = false;
+        root.add(line);
+        return { g, sx, up };
+      }));
+      const v = new THREE.Vector3();
+      const qt = new THREE.Quaternion();
+      specials.push((pose) => {
+        for (const L of lines) {
+          const arr = L.g.attributes.position.array;
+          const ends = [-d.len / 2, d.len / 2].map((lz) => at(L.sx * half, lz));
+          arr.set([ends[0].x, d.y + L.up, ends[0].z], 0);
+          o.planks.forEach((b, k) => {
+            const { p, q } = pose(b);
+            v.set(L.sx * half, L.up, 0).applyQuaternion(qt.set(q.x, q.y, q.z, q.w));
+            arr.set([p.x + v.x, p.y + v.y, p.z + v.z], (k + 1) * 3);
+          });
+          arr.set([ends[1].x, d.y + L.up, ends[1].z], (n + 1) * 3);
+          L.g.attributes.position.needsUpdate = true;
+        }
+      });
+    }
   }
 
   // ---- terrain + water + trees ----
@@ -413,6 +537,7 @@ export function createLevelView(scene, level, phys) {
 
   return {
     sync(pose = (b) => ({ p: b.translation(), q: b.rotation() })) {
+      for (const f of specials) f(pose);
       for (const { o, mesh } of mirrors) {
         const { p, q } = pose(o.body);
         mesh.position.set(p.x, p.y, p.z);

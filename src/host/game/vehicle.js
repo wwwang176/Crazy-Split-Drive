@@ -11,6 +11,7 @@ export const BED = { minX: -0.83, maxX: 0.83, minZ: -1.98, maxZ: -0.32, floorY: 
 export function createWorld(R) {
   const world = new R.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = 1 / 60;
+  world.numSolverIterations = 10; // chains of joints (the rope bridge) hold their shape under the truck
   return world;
 }
 

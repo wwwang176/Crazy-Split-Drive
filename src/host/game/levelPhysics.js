@@ -113,6 +113,53 @@ export function createLevelPhysics(R, world, level, opts = {}) {
       const hs = def.size / 2 - 0.02;
       world.createCollider(R.ColliderDesc.cuboid(hs, hs, hs).setDensity(10).setFriction(0.3), body);
       objects.push({ kind: 'crate', def, body, shape: { type: 'box', hx: hs, hy: hs, hz: hs } });
+    } else if (def.kind === 'rails') {
+      // two planks over the pit, one under each line of wheels
+      for (const sx of [-1, 1]) fixedBox(def, def.railW / 2, 0.08, def.len / 2, (sx * def.gauge) / 2, def.y - 0.08, 0);
+      objects.push({ kind: 'rails', def, body: null, shape: { type: 'none' } });
+    } else if (def.kind === 'fan') {
+      objects.push({ kind: 'fan', def, body: null, shape: { type: 'none' }, gust: 0 });
+    } else if (def.kind === 'turntable') {
+      const body = kin(def, 0, 0, 0);
+      // a spinning floor: whatever is on it turns with it (no walls: lanes that jam a truck are no fun)
+      world.createCollider(R.ColliderDesc.cylinder(0.2, def.radius).setTranslation(0, -0.2, 0).setFriction(0.9), body);
+      objects.push({ kind: 'turntable', def, body, shape: { type: 'none' } });
+    } else if (def.kind === 'ropeBridge') {
+      // planks hinged edge to edge, hung between two fixed anchors with a little slack so it can sag
+      const h = def.yaw ?? 0;
+      const n = def.planks;
+      const pl = (def.len * 1.004) / n; // plank length: the chain is a little longer than the gap
+      const sag = def.len * 0.035;
+      const anchorAt = (lz) => {
+        const w = toWorld(def.x, def.z, h, 0, lz);
+        return world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(w.x, def.y, w.z).setRotation(yawQ(h)));
+      };
+      const a0 = anchorAt(-def.len / 2);
+      const a1 = anchorAt(def.len / 2);
+      const planks = [];
+      for (let k = 0; k < n; k++) {
+        const f = (k + 0.5) / n; // along the span
+        const lz = -def.len / 2 + f * def.len;
+        const y = def.y - sag * 4 * f * (1 - f); // a shallow parabola
+        const slope = -sag * 4 * (1 - 2 * f) / def.len;
+        const w = toWorld(def.x, def.z, h, 0, lz);
+        const body = world.createRigidBody(
+          R.RigidBodyDesc.dynamic()
+            .setTranslation(w.x, y, w.z)
+            .setRotation(qmul(yawQ(h), rotX(-Math.atan(slope))))
+            .setLinearDamping(0.4)
+            .setAngularDamping(0.8)
+            .setCanSleep(false),
+        );
+        world.createCollider(R.ColliderDesc.cuboid(def.w / 2, 0.06, pl / 2 - 0.02).setTranslation(0, -0.06, 0).setDensity(40).setFriction(0.9), body);
+        planks.push(body);
+      }
+      const hinge = (b1, p1, b2, p2) => world.createImpulseJoint(R.JointData.revolute(p1, p2, { x: 1, y: 0, z: 0 }), b1, b2, true);
+      hinge(a0, { x: 0, y: 0, z: 0 }, planks[0], { x: 0, y: 0, z: -pl / 2 });
+      for (let k = 0; k + 1 < n; k++) hinge(planks[k], { x: 0, y: 0, z: pl / 2 }, planks[k + 1], { x: 0, y: 0, z: -pl / 2 });
+      hinge(planks[n - 1], { x: 0, y: 0, z: pl / 2 }, a1, { x: 0, y: 0, z: 0 });
+      for (const body of planks) objects.push({ kind: 'plank', def, body, shape: { type: 'box', hx: def.w / 2, hy: 0.06, hz: pl / 2 - 0.02, oy: -0.06 } });
+      objects.push({ kind: 'ropeBridge', def, body: null, shape: { type: 'none' }, planks, pl });
     } else if (def.kind === 'seesaw') {
       // plain physics (spec §17): a plank on a hinge. It is a little heavier toward the entry end, so it
       // rests with that end down, tips over under the truck's weight, and swings back once the truck is off
@@ -177,7 +224,7 @@ export function createLevelPhysics(R, world, level, opts = {}) {
       time += dt;
       const cp = car?.position();
       const speed = car ? Math.abs(car.speed()) : 0;
-      for (const o of objects) stepObject(o, time, dt, cp, speed);
+      for (const o of objects) stepObject(o, time, dt, cp, speed, world, car);
     },
   };
 }
@@ -327,6 +374,13 @@ function splitBySurface(seg) {
 // 2.07 m up at rest, so the springs get pressed 0.3 m
 const GATE_PIN_LIFT = 1.77;
 
+const LEVEL_W = 8; // trail width
+
+/** Turntable angle at time t (0 = its lane lies along the trail). */
+export function turntableAngle(d, t) {
+  return d.dir * 2 * Math.PI * (t / d.period + d.phase);
+}
+
 /** Revolving door angle at time t (arm k points at angle + k·120°, 0 = along the trail). */
 export function spinnerAngle(d, t) {
   return d.dir * 2 * Math.PI * (t / d.period + d.phase);
@@ -362,7 +416,7 @@ export function qmul(a, b) {
   };
 }
 
-function stepObject(o, t, dt, car, speed) {
+function stepObject(o, t, dt, car, speed, world, truck) {
   const d = o.def;
   const h = d.yaw ?? 0;
   const at = (lx, ly, lz) => {
@@ -408,6 +462,36 @@ function stepObject(o, t, dt, car, speed) {
       if (o.top <= d.y) o.state = 'down';
     }
     o.body.setNextKinematicTranslation({ ...at(0, 0, 0), y: o.top - 0.5 });
+  } else if (o.kind === 'turntable') {
+    const turn = turntableAngle(d, t + dt) - turntableAngle(d, t);
+    o.body.setNextKinematicRotation(yawQ(h + turntableAngle(d, t + dt)));
+    // the truck's ray-cast wheels do not ride a turning floor: carry it round with the disc
+    if (truck && car && Math.hypot(car.x - d.x, car.z - d.z) < d.radius - 0.5 && Math.abs(car.y - d.y - 0.85) < 1) {
+      const b = truck.body;
+      const [c, s2] = [Math.cos(turn), Math.sin(turn)];
+      const rx = car.x - d.x;
+      const rz = car.z - d.z;
+      // a turn by `turn` about +y maps (x, z) → (x cos + z sin, −x sin + z cos)
+      b.setTranslation({ x: d.x + rx * c + rz * s2, y: car.y, z: d.z - rx * s2 + rz * c }, true);
+      b.setRotation(qmul(yawQ(turn), b.rotation()), true);
+      const v = b.linvel();
+      b.setLinvel({ x: v.x * c + v.z * s2, y: v.y, z: -v.x * s2 + v.z * c }, true);
+    }
+  } else if (o.kind === 'fan') {
+    // gusts: blowing, easing off, blowing again
+    o.gust = Math.max(0, Math.sin(2 * Math.PI * (t / d.period + d.phase))) ** 0.7;
+    if (o.gust > 0.01) {
+      const dir = { x: Math.cos(h) * d.side, z: -Math.sin(h) * d.side }; // local +x is (cos h, −sin h)
+      world.bodies.forEach((b) => {
+        if (!b.isDynamic()) return;
+        const p = b.translation();
+        const l = toLocal(d.x, d.z, h, p.x, p.z);
+        // inside the stretch, between the fan and a little past the far edge, below head height
+        if (Math.abs(l.lz) > d.len / 2 || l.lx * d.side < 0 || l.lx * d.side > LEVEL_W + 9 || p.y > d.y + 6) return;
+        const k = b.mass() * d.strength * o.gust * dt;
+        b.applyImpulse({ x: dir.x * k, y: 0, z: dir.z * k }, true);
+      });
+    }
   } else if (o.kind === 'spinner') {
     o.body.setNextKinematicRotation(yawQ(h + spinnerAngle(d, t)));
   } else if (o.kind === 'cannonball') {

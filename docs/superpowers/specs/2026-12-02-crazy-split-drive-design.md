@@ -527,3 +527,10 @@
 - 旗子：起點是灰藍色旗、終點是黑白格子旗，旗桿 3.2 m，插在圓盤邊緣
 - 紙箱：上下兩層各 2 × 3，摩擦力 1.2。車斗維持 0.45 m 高，所以全油門起步時，後排上層的箱子可能會滑出去（軟懸吊讓車尾下沉約 7°）；輕踩油門則不會
 - 引擎轉速上限改成在最後 300 rpm 平順收力，不再一開一關
+
+## 19. Four more obstacles (20 kinds)
+
+- **吊橋 ropeBridge** — a pit spanned by 14–22 m of hinged dynamic planks (revolute joints, edge to edge, ~0.4–0.8 m sag). The deck sways and dips under the truck; posts and ropes at both ends. The ground beyond the end of a trail that stops at a pit no longer bulges into the pit (it only caps), so the bridge hangs in one smooth curve.
+- **轉盤 turntable** — a 6.5 m wooden disc set into a widened trail, turning on its own (period 7–11 s, either direction). It carries the truck: position, heading and velocity are rotated with the disc each step. No lane walls — it is a spinning floor; cross quickly or be turned off the trail.
+- **側風 wind** — a fan on a mast beside the trail blows across it in gusts (`max(0, sin)^0.7`, period 2.5–4 s, strength 3–5 m/s²) onto every dynamic body in the zone: the truck and its boxes. White wind streaks blow across, faster and brighter in a gust. Straights only (its zone is a box).
+- **雙軌窄板 twinRails** — two 0.8 m planks 1.7 m apart over a pit, one per wheel track, on beams and posts.

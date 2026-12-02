@@ -37,6 +37,7 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
   const objs = (k) => phys.objects.filter((o) => o.kind === k && mine(o));
   const [elevators, gates, sweepers, pendulums, spinners, cannonballs] = ['elevator', 'gate', 'sweeper', 'pendulum', 'spinner', 'cannonball'].map(objs);
   const slaloms = level.objects.filter((o) => o.kind === 'slalom' && ids.includes(o.route));
+  const turntables = objs('turntable');
   const pieceAt = (route, s) => level.sections.flatMap((x) => x.routes).find((r) => r.id === route)?.segments.flat().find((q) => q.s >= s)?.piece;
   const gaps = level.sections.flatMap((s, k) => s.routes[pick(k, s.routes.length)].breaks.filter((b) => b.kind === 'gap').map((b) => ({ ...b, route: ids[k] })));
   let i = 0;
@@ -192,9 +193,16 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
         return x !== null && Math.abs(x) < d.radius + 1.6;
       });
     }
+    for (const o of turntables) {
+      // a spinning floor: cross it briskly, so it has little time to turn the truck
+      if (onMine(o) && Math.abs(sNow - o.def.s) < o.def.radius + 4) target = Math.min(target, 6);
+    }
     const piece = pieceAt(here.route, sNow + 6);
     if (piece === 'moguls' || pieceAt(here.route, sNow) === 'moguls') target = Math.min(target, 5);
     if (piece === 'ice' || pieceAt(here.route, sNow) === 'ice') target = Math.min(target, 4);
+    // creep onto a swaying rope bridge or the twin planks, and stay slow until off them
+    const careful = (k) => k === 'ropeBridge' || k === 'twinRails';
+    if (careful(piece) || careful(pieceAt(here.route, sNow)) || careful(pieceAt(here.route, sNow + 12))) target = Math.min(target, 3);
     if (piece === 'crates' || pieceAt(here.route, sNow) === 'crates') target = Math.max(target, 10);
     if (piece === 'slalom' || pieceAt(here.route, sNow) === 'slalom') target = Math.min(target, 4.5);
     if (arriving) target = Math.min(target, 3.5);

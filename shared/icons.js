@@ -15,5 +15,9 @@ export const OBSTACLE_ICONS = {
   slalom: { glyph: '繞', color: '#e05050', name: '繞樁' },
   cannons: { glyph: '砲', color: '#3d3d3d', name: '砲台' },
   ice: { glyph: '冰', color: '#6fb3cf', name: '冰面' },
+  twinRails: { glyph: '軌', color: '#a07850', name: '雙軌窄板' },
+  wind: { glyph: '風', color: '#7aa6b8', name: '側風' },
+  turntable: { glyph: '盤', color: '#b0884a', name: '轉盤' },
+  ropeBridge: { glyph: '吊', color: '#8c6a44', name: '吊橋' },
   crates: { glyph: '箱', color: '#c8873a', name: '箱子牆' },
 };

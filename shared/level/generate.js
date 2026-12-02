@@ -297,7 +297,7 @@ const CROSS_CLEAR = 9; // m of plain trail either side of a crossing
 const PIECE_CLEAR = 4; // m between an obstacle's envelope and another trail
 /** Obstacles that can come as a tight run of two or three of the same kind. */
 /** Pieces that can bend round a curve (one stretch of road, nothing that needs a straight line). */
-const CURVES = new Set(['timedGate', 'pendulum', 'cannons', 'crates', 'moguls', 'steepSlope', 'spinner', 'sweeper', 'narrowBridge', 'gravel']); // not ice: with almost no grip a truck cannot follow a curve
+const CURVES = new Set(['timedGate', 'pendulum', 'cannons', 'crates', 'moguls', 'steepSlope', 'spinner', 'sweeper', 'narrowBridge', 'gravel']); // not wind: its blowing zone is a straight box // not ice: with almost no grip a truck cannot follow a curve
 /** Pieces whose sideways wiggle is dropped when they go on a curve. */
 const FLATTEN = new Set(['narrowBridge', 'gravel']);
 const CLUSTERS = new Set(OBSTACLE_TYPES.filter((t) => t !== 'elevator' && t !== 'steepSlope')); // too long to repeat
@@ -881,8 +881,12 @@ function segmentIndex(level, cell = 12) {
       r.segments.forEach((seg, si) => {
         for (let i = 1; i < seg.length; i++) {
           const [a, b] = [seg[i - 1], seg[i]];
+          // the ends of a trail that stops at a gap (bridge, rails, platform): the ground beyond the end
+          // belongs to the pit, not to the trail
+          const openA = i === 1 && si > 0;
+          const openB = i === seg.length - 1 && si < r.segments.length - 1;
           // mounds (moguls) sit on ground at their base height, not on top of each bump
-          add({ ax: a.x, az: a.z, bx: b.x, bz: b.z, ay: a.y - (a.bump ?? 0), by: b.y - (b.bump ?? 0), gx: ((a.gx ?? 0) + (b.gx ?? 0)) / 2, gz: ((a.gz ?? 0) + (b.gz ?? 0)) / 2, w: (a.w + b.w) / 2, half: Math.max((a.w + b.w) / 4, a.env ?? 0, b.env ?? 0), carve: !!(a.carve && b.carve), deck: !!(a.deck || b.deck), surface: a.surface === b.surface ? SURFACE_CODE[a.surface] ?? 0 : 0 });
+          add({ openA, openB, ax: a.x, az: a.z, bx: b.x, bz: b.z, ay: a.y - (a.bump ?? 0), by: b.y - (b.bump ?? 0), gx: ((a.gx ?? 0) + (b.gx ?? 0)) / 2, gz: ((a.gz ?? 0) + (b.gz ?? 0)) / 2, w: (a.w + b.w) / 2, half: Math.max((a.w + b.w) / 4, a.env ?? 0, b.env ?? 0), carve: !!(a.carve && b.carve), deck: !!(a.deck || b.deck), surface: a.surface === b.surface ? SURFACE_CODE[a.surface] ?? 0 : 0 });
         }
         // breaks (jump gaps, platforms) are carved valleys between two segments
         if (si < r.segments.length - 1) {
@@ -909,6 +913,14 @@ function segmentIndex(level, cell = 12) {
             const dz = sg.bz - sg.az;
             const L2 = dx * dx + dz * dz || 1;
             const t = Math.max(0, Math.min(1, ((x - sg.ax) * dx + (z - sg.az) * dz) / L2));
+            if ((t <= 0 && sg.openA) || (t >= 1 && sg.openB)) {
+              // past the end of a trail that stops at a pit: keep only its "nothing rises onto me" cap
+              const cx0 = t <= 0 ? sg.ax : sg.bx;
+              const cz0 = t <= 0 ? sg.az : sg.bz;
+              const d0 = Math.hypot(cx0 - x, cz0 - z);
+              if (d0 <= radius) out.push({ sg, d: d0, y: t <= 0 ? sg.ay : sg.by, beyond: true });
+              continue;
+            }
             const cx = sg.ax + dx * t;
             const cz = sg.az + dz * t;
             const d = Math.hypot(cx - x, cz - z);
@@ -958,6 +970,10 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
         const { sg, d, y } = q;
         const i = r * cols + c;
         clearance[i] = Math.min(clearance[i], d - sg.half);
+        if (q.beyond) {
+          cap = Math.min(cap, y - 0.12 + Math.max(0, d - 0.3) * L.bankCapSlope);
+          continue;
+        }
         if (!sg.carve && !sg.deck && !sg.gap && d - sg.w / 2 < trailEdge[i]) {
           trailEdge[i] = d - sg.w / 2;
           roadY[i] = y;

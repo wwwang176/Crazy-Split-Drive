@@ -286,6 +286,94 @@ export const OBSTACLES = {
     },
   },
 
+  // ---- spec §19 ----
+
+  twinRails: {
+    // two planks a wheel wide over a pit, set at the truck's track: steer straight or drop between them
+    params: (rng, ext) => ({ len: ext === 'min' ? 12 : ext === 'max' ? 20 : rng.range(12, 20) }),
+    build({ len }) {
+      const lead = 4;
+      const z1 = lead;
+      const z2 = lead + len;
+      const L = z2 + lead;
+      return {
+        length: L,
+        segments: [straight(0, z1), straight(z2, L)],
+        objects: [{ kind: 'rails', z: (z1 + z2) / 2, x: 0, y: 0, len, gauge: 1.7, railW: 0.8 }],
+        platform: true,
+        envelope: W / 2,
+        iconAt: (z1 + z2) / 2,
+      };
+    },
+  },
+
+  wind: {
+    // a big fan beside the trail blows gusts across it (the truck and anything loose)
+    params: (rng, ext) => ({
+      length: ext === 'min' ? 18 : ext === 'max' ? 30 : rng.range(18, 30),
+      side: rng.chance(0.5) ? 1 : -1,
+      strength: ext === 'min' ? 3 : ext === 'max' ? 5 : rng.range(3, 5),
+      period: ext === 'min' ? 2.5 : ext === 'max' ? 4 : rng.range(2.5, 4),
+      phase: rng.next(),
+    }),
+    build({ length: L, side, strength, period, phase }) {
+      return {
+        length: L,
+        segments: [straight(0, L)],
+        // the fan stands on the upwind side (side = the way the wind blows, +1 toward +x)
+        objects: [{ kind: 'fan', z: L / 2, x: -side * (W / 2 + 3), y: 0, side, len: L, strength, period, phase }],
+        envelope: W / 2 + 4.5,
+      };
+    },
+  },
+
+  turntable: {
+    // a slowly spinning disc: it turns the truck as it crosses, so the team must steer against it (or
+    // ride it round) to leave in the right direction
+    params: (rng, ext) => ({
+      period: ext === 'min' ? 7 : ext === 'max' ? 11 : rng.range(7, 11),
+      phase: rng.next(),
+      dir: rng.chance(0.5) ? 1 : -1,
+    }),
+    build({ period, phase, dir }) {
+      const R = 6.5;
+      const lead = 4;
+      const w = 15; // flat ground all round the disc
+      const L = lead + 2 * R + lead;
+      return {
+        length: L,
+        segments: [
+          [
+            ...run(0, 3, (t) => ({ w: W + (w - W) * smooth(t) })).slice(0, -1),
+            ...straight(3, L - 3, 0, { w }).slice(0, -1),
+            ...run(L - 3, L, (t) => ({ w: w + (W - w) * smooth(t) })),
+          ],
+        ],
+        objects: [{ kind: 'turntable', z: L / 2, x: 0, y: 0.02, radius: R, lane: 5, period, phase, dir }],
+        envelope: w / 2 + 0.5,
+      };
+    },
+  },
+
+  ropeBridge: {
+    // planks strung on ropes over a pit: it sags and sways under the truck
+    params: (rng, ext) => ({ len: ext === 'min' ? 14 : ext === 'max' ? 22 : rng.range(14, 22) }),
+    build({ len }) {
+      const lead = 4;
+      const z1 = lead;
+      const z2 = lead + len;
+      const L = z2 + lead;
+      return {
+        length: L,
+        segments: [straight(0, z1), straight(z2, L)],
+        objects: [{ kind: 'ropeBridge', z: (z1 + z2) / 2, x: 0, y: 0, len, w: 4.2, planks: Math.round(len / 1.1) }],
+        platform: true,
+        envelope: W / 2 + 0.5,
+        iconAt: (z1 + z2) / 2,
+      };
+    },
+  },
+
   // ---- added in the density pass (spec §14) ----
 
   moguls: {

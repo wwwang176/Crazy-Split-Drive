@@ -253,7 +253,7 @@ export function toMapData(level) {
 /** Low guard walls around each plaza, open only where routes leave / arrive. */
 export function plazaWalls(level, h = 0.45, t = 0.3) {
   const walls = [];
-  const openingsAt = (sectionIndex) => level.sections[sectionIndex]?.routes.map((r) => [r.x - W / 2 - 1, r.x + W / 2 + 1]) ?? [];
+  const openingsAt = (sectionIndex) => level.sections[sectionIndex]?.routes.map((r) => [r.x - W / 2 - 2.5, r.x + W / 2 + 2.5]) ?? [];
   const edge = (p, z, openings) => {
     let x = p.x - p.w / 2;
     const end = p.x + p.w / 2;

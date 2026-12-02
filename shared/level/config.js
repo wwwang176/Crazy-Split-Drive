@@ -2,7 +2,7 @@
 export const LEVEL = {
   sample: 2, // m between centreline samples
   roadW: 8,
-  plazaL: 24,
+  plazaL: 36, // room to swing from the plaza centre to an outer route
   plazaMargin: 9, // plaza extends this far beyond the outer routes
   routeOffsets: { 2: [-17, 17], 3: [-30, 0, 30] },
   sections: [3, 4],

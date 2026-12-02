@@ -54,7 +54,7 @@ export const OBSTACLES = {
   narrowBridge: {
     params: (rng, ext) => ({
       length: ext ? (ext === 'min' ? 30 : 50) : rng.range(30, 50),
-      width: ext === 'min' ? 3.6 : ext === 'max' ? 5 : rng.range(3.6, 5),
+      width: ext === 'min' ? 4.2 : ext === 'max' ? 5.2 : rng.range(4.2, 5.2),
       bend: ext === 'max' ? 3 : ext === 'min' ? 0 : rng.chance(0.5) ? rng.range(1.5, 3) : 0,
     }),
     build({ length, width, bend }) {
@@ -173,8 +173,8 @@ export const OBSTACLES = {
       phase: rng.next(),
     }),
     build({ bars, period, phase, flip }) {
-      const w = 11; // bar half-length 1.75, travel ±3.75 → a 7 m lane is free half the time
-      const L = 18 + bars * 10;
+      const w = 12; // bars sweep one half (+0.5 m over the middle) → the other half is a ≥3.7 m lane
+      const L = 20 + bars * 16;
       return {
         length: L,
         segments: [
@@ -186,7 +186,7 @@ export const OBSTACLES = {
         ],
         objects: Array.from({ length: bars }, (_, i) => ({
           kind: 'sweeper',
-          z: 14 + i * 10,
+          z: 16 + i * 16,
           x: 0,
           y: 0,
           roadW: w,
@@ -248,7 +248,7 @@ export const OBSTACLES = {
 
   pendulum: {
     params: (rng, ext) => ({
-      period: ext === 'min' ? 3 : ext === 'max' ? 5 : rng.range(3, 5),
+      period: ext === 'min' ? 4 : ext === 'max' ? 6 : rng.range(4, 6),
       phase: rng.next(),
     }),
     build({ period, phase }) {
@@ -256,8 +256,8 @@ export const OBSTACLES = {
       return {
         length: L,
         segments: [straight(0, L)],
-        objects: [{ kind: 'pendulum', z: L / 2, x: 0, y: 0, arm: 7.5, pivotH: 9.2, maxAngle: 0.95, radius: 1.6, period, phase, postX: W / 2 + 1.2 }],
-        envelope: W / 2 + 1.8,
+        objects: [{ kind: 'pendulum', z: L / 2, x: 0, y: 0, arm: 7.5, pivotH: 9.0, maxAngle: 1.1, radius: 1.3, period, phase, postX: 8.8 }],
+        envelope: 9.3, // posts sit outside the ball's swing
       };
     },
   },

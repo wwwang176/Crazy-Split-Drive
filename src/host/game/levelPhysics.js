@@ -83,6 +83,7 @@ export function createLevelPhysics(R, world, level) {
       const minY = idx.minYWithin(pos.x, pos.z, 14);
       return minY === null || pos.y < minY - 3.5 || pos.y < level.water + 1;
     },
+    time: () => time,
     gripFor: (collider) => (collider && gravel.has(collider.handle) ? GRAVEL_GRIP : 1),
     update(dt, car) {
       time += dt;
@@ -120,14 +121,17 @@ function stepObject(o, t, dt, car, speed) {
   const d = o.def;
   if (o.kind === 'gate') {
     const u = frac(t / d.period + d.phase);
-    const target = u < d.openFrac ? 4.6 : 0;
+    let target = u < d.openFrac ? 4.6 : 0;
+    // never close onto the car: hold the gate up while the car is underneath
+    const under = car && Math.abs(car.z - d.z) < 3.2 && Math.abs(car.x - d.x) < d.w / 2 + 1;
+    if (under && target < o.lift) target = o.lift;
     o.lift += Math.max(-6 * dt, Math.min(6 * dt, target - o.lift));
     o.body.setNextKinematicTranslation({ x: d.x, y: d.y + 1.6 + o.lift, z: d.z });
   } else if (o.kind === 'sweeper') {
-    // travels between 1 m over the middle and the road edge on its own side
+    // travels between 0.5 m over the middle and the road edge on its own side
     const far = d.roadW / 2 - 1.75;
-    const c = (far - 1) / 2;
-    const a = (far + 1) / 2;
+    const c = (far - 0.5) / 2;
+    const a = (far + 0.5) / 2;
     const x = d.x + d.side * (c + a * Math.sin(2 * Math.PI * (t / d.period + d.phase)));
     o.body.setNextKinematicTranslation({ x, y: d.y + 0.75, z: d.z });
   } else if (o.kind === 'pendulum') {
@@ -152,8 +156,10 @@ function stepObject(o, t, dt, car, speed) {
     o.body.setNextKinematicTranslation({ x: d.x, y: o.top - 0.5, z: d.z });
   } else if (o.kind === 'seesaw') {
     const on = car && Math.abs(car.x - d.x) < d.w / 2 + 1 && Math.abs(car.z - d.z) < d.len / 2 + 1;
-    let target = o.a;
-    if (on) target = car.z > d.z + 1 ? d.angle : car.z < d.z - 1 ? -d.angle : o.a;
+    // off the plank it settles toward whichever end the car will meet next, so a reset
+    // back to the plaza never leaves the near end raised
+    let target = car && car.z > d.z ? d.angle : -d.angle;
+    if (on && Math.abs(car.z - d.z) <= 1) target = o.a;
     o.a += Math.max(-0.5 * dt, Math.min(0.5 * dt, target - o.a));
     o.body.setNextKinematicRotation(rotX(o.a));
   }

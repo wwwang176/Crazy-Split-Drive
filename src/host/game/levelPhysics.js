@@ -1,4 +1,4 @@
-import { roadIndex } from '../../../shared/level/generate.js';
+import { plazaWalls, roadIndex } from '../../../shared/level/generate.js';
 import { roadCollider } from './roadGeometry.js';
 
 const GRAVEL_GRIP = 0.4;
@@ -28,6 +28,8 @@ export function createLevelPhysics(R, world, level) {
   for (const p of level.plazas) {
     world.createCollider(R.ColliderDesc.cuboid(p.w / 2, 1, p.l / 2).setTranslation(p.x, p.y - 1, p.z).setFriction(0.9));
   }
+
+  for (const w of plazaWalls(level)) world.createCollider(R.ColliderDesc.cuboid(w.hx, w.hy, w.hz).setTranslation(w.x, w.y, w.z));
 
   const objects = [];
   const kin = (x, y, z) => world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(x, y, z));

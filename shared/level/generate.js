@@ -249,3 +249,24 @@ export function toMapData(level) {
     ),
   };
 }
+
+/** Low guard walls around each plaza, open only where routes leave / arrive. */
+export function plazaWalls(level, h = 0.45, t = 0.3) {
+  const walls = [];
+  const openingsAt = (sectionIndex) => level.sections[sectionIndex]?.routes.map((r) => [r.x - W / 2 - 1, r.x + W / 2 + 1]) ?? [];
+  const edge = (p, z, openings) => {
+    let x = p.x - p.w / 2;
+    const end = p.x + p.w / 2;
+    for (const [a, b] of [...openings].sort((u, v) => u[0] - v[0])) {
+      if (a > x) walls.push({ x: (x + a) / 2, y: p.y + h, z, hx: (a - x) / 2, hy: h, hz: t });
+      x = Math.max(x, b);
+    }
+    if (end > x) walls.push({ x: (x + end) / 2, y: p.y + h, z, hx: (end - x) / 2, hy: h, hz: t });
+  };
+  for (const p of level.plazas) {
+    edge(p, p.z + p.l / 2 - t, openingsAt(p.index));
+    edge(p, p.z - p.l / 2 + t, openingsAt(p.index - 1));
+    for (const s of [-1, 1]) walls.push({ x: p.x + s * (p.w / 2 - t), y: p.y + h, z: p.z, hx: t, hy: h, hz: p.l / 2 });
+  }
+  return walls;
+}

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildTerrain } from '../../../shared/level/generate.js';
+import { buildTerrain, plazaWalls } from '../../../shared/level/generate.js';
 import { createRng } from '../../../shared/rng.js';
 import { roadSkirt, roadTop } from './roadGeometry.js';
 
@@ -118,6 +118,12 @@ export function createLevelView(scene, level, phys) {
     const label = textSprite(p.kind === 'finish' ? '終點' : p.kind === 'start' ? '起點' : `CP ${p.index}`, color);
     label.position.set(p.x, p.y + 10.5, az);
     root.add(label);
+  }
+
+  const curbMat = new THREE.MeshStandardMaterial({ map: stripes('#e53935', '#ffffff') });
+  for (const w of plazaWalls(level)) {
+    const m = add(new THREE.Mesh(new THREE.BoxGeometry(w.hx * 2, w.hy * 2, w.hz * 2), curbMat), true, true);
+    m.position.set(w.x, w.y, w.z);
   }
 
   // ---- moving / special objects ----

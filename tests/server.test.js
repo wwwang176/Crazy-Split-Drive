@@ -135,3 +135,9 @@ test('ping → pong', async () => {
   c.send({ t: 'ping', ts: 7 });
   expect(await c.wait((m) => m.t === 'pong')).toEqual({ t: 'pong', ts: 7 });
 });
+
+test('static files are gzipped when the client accepts it', async () => {
+  const r = await fetch(`http://${base}/host`, { headers: { 'accept-encoding': 'gzip' } });
+  expect(r.headers.get('content-encoding')).toBe('gzip');
+  expect(await r.text()).toContain('HOST');
+});

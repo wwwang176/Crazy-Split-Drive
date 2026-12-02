@@ -25,7 +25,7 @@ function sendFile(res, file, req) {
   }
   if (!st || !st.isFile()) return notFound(res);
   const ext = extname(file);
-  if (GZIP.has(ext) && /gzip/.test(req?.headers['accept-encoding'] ?? '')) {
+  if (GZIP.has(ext) && String(req?.headers['accept-encoding'] ?? '').includes('gzip')) {
     let c = gzCache.get(file);
     if (!c || c.mtime !== st.mtimeMs) gzCache.set(file, (c = { mtime: st.mtimeMs, buf: gzipSync(readFileSync(file)) }));
     res.writeHead(200, {

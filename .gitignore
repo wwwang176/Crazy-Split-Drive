@@ -4,3 +4,5 @@ dist/
 *.ini
 .superpowers/
 *.stackdump
+scratch/
+.playwright-cli/

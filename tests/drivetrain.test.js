@@ -1,0 +1,93 @@
+import { createDrivetrain, stepDrivetrain, stepSteer, torqueAt } from '../shared/drivetrain.js';
+import { TUNING as T } from '../shared/tuning.js';
+
+const dt = 1 / 60;
+const run = (st, inp, secs) => {
+  let out;
+  for (let t = 0; t < secs; t += dt) out = stepDrivetrain(st, { speed: 0, ...inp }, dt);
+  return out;
+};
+
+test('torque curve interpolates and clamps', () => {
+  expect(torqueAt(4500)).toBe(1);
+  expect(torqueAt(100)).toBe(0.55);
+  expect(torqueAt(9000)).toBe(0.75);
+});
+
+test('1st gear from standstill pulls hard; 4th gear barely moves', () => {
+  const a = createDrivetrain();
+  const f1 = run(a, { throttle: true }, 0.5).driveForce;
+  const b = createDrivetrain();
+  b.gear = 4;
+  const f4 = run(b, { throttle: true }, 0.5).driveForce;
+  expect(f1).toBeGreaterThan(3000);
+  expect(f4).toBeLessThan(f1 * 0.08);
+});
+
+test('throttle ramps over 0.2 s and cuts instantly', () => {
+  const st = createDrivetrain();
+  stepDrivetrain(st, { throttle: true, speed: 0 }, 0.1);
+  expect(st.throttle).toBeCloseTo(0.5);
+  stepDrivetrain(st, { throttle: false, speed: 0 }, dt);
+  expect(st.throttle).toBe(0);
+});
+
+test('redline cuts drive force', () => {
+  const st = createDrivetrain();
+  // 1st gear redline is ~7.3 m/s
+  const out = run(st, { throttle: true, speed: 8 }, 0.3);
+  expect(out.driveForce).toBe(0);
+  expect(st.rpm).toBe(T.redlineRpm);
+  expect(st.limiter).toBe(true);
+});
+
+test('shift up takes 0.3 s with no drive, then engages', () => {
+  const st = createDrivetrain();
+  const out = stepDrivetrain(st, { throttle: true, shiftUp: 1, speed: 6 }, dt);
+  expect(out.events).toEqual(['shift']);
+  expect(st.gear).toBe(2);
+  expect(out.driveForce).toBe(0);
+  const later = run(st, { throttle: true, speed: 6 }, 0.35);
+  expect(later.driveForce).toBeGreaterThan(0);
+});
+
+test('1 → R only when nearly stopped; R drives backward', () => {
+  const st = createDrivetrain();
+  expect(stepDrivetrain(st, { shiftDown: 1, speed: 3 }, dt).events).toEqual(['grind']);
+  expect(st.gear).toBe(1);
+  stepDrivetrain(st, { shiftDown: 1, speed: 0.2 }, dt);
+  expect(st.gear).toBe('R');
+  expect(run(st, { throttle: true }, 0.6).driveForce).toBeLessThan(-1000);
+  expect(stepDrivetrain(st, { shiftDown: 1, speed: 0 }, dt).events).toEqual([]); // nothing below R
+});
+
+test('clutch mode: shifting without clutch grinds; clutch disengages drive', () => {
+  const st = createDrivetrain();
+  expect(stepDrivetrain(st, { shiftUp: 1, speed: 5, clutchRequired: true }, dt).events).toEqual(['grind']);
+  expect(st.gear).toBe(1);
+  const out = stepDrivetrain(st, { shiftUp: 1, clutch: true, throttle: true, speed: 5, clutchRequired: true }, dt);
+  expect(out.events).toEqual(['shift']);
+  const held = run(st, { clutch: true, throttle: true, speed: 5, clutchRequired: true }, 1);
+  expect(held.driveForce).toBe(0);
+  expect(st.rpm).toBeGreaterThan(5000); // free-revs
+});
+
+test('brake wins over throttle', () => {
+  const st = createDrivetrain();
+  const out = run(st, { throttle: true, brake: true }, 0.3);
+  expect(out.driveForce).toBe(0);
+  expect(out.brakeForce).toBe(T.brakeForce);
+});
+
+test('steering ramps to full lock in ~0.35 s, cancels with both, returns to centre', () => {
+  let s = 0;
+  for (let t = 0; t < 0.2; t += dt) s = stepSteer(s, false, true, 0, dt);
+  expect(s).toBeGreaterThan(0.2);
+  expect(s).toBeLessThan(T.steerMaxLow);
+  for (let t = 0; t < 0.3; t += dt) s = stepSteer(s, false, true, 0, dt);
+  expect(s).toBeCloseTo(T.steerMaxLow);
+  for (let t = 0; t < 0.5; t += dt) s = stepSteer(s, true, true, 0, dt);
+  expect(s).toBeCloseTo(0);
+  for (let t = 0; t < 0.5; t += dt) s = stepSteer(s, true, false, 30, dt);
+  expect(s).toBeCloseTo(-T.steerMaxHigh);
+});

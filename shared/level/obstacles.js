@@ -344,20 +344,19 @@ export const OBSTACLES = {
   },
 
   wind: {
-    // a big fan beside the trail blows gusts across it (the truck and anything loose)
+    // a big fan beside the trail blows across it without a break: it carries the truck (and anything
+    // loose) sideways at `strength` m/s, so the team has to keep steering a little into the wind
     params: (rng, ext) => ({
       length: ext === 'min' ? 18 : ext === 'max' ? 30 : rng.range(18, 30),
       side: rng.chance(0.5) ? 1 : -1,
-      strength: ext === 'min' ? 3 : ext === 'max' ? 5 : rng.range(3, 5),
-      period: ext === 'min' ? 2.5 : ext === 'max' ? 4 : rng.range(2.5, 4),
-      phase: rng.next(),
+      strength: ext === 'min' ? 1.2 : ext === 'max' ? 1.8 : rng.range(1.2, 1.8),
     }),
-    build({ length: L, side, strength, period, phase }) {
+    build({ length: L, side, strength }) {
       return {
         length: L,
         segments: [straight(0, L)],
         // the fan stands on the upwind side (side = the way the wind blows, +1 toward +x)
-        objects: [{ kind: 'fan', z: L / 2, x: -side * (W / 2 + 3), y: 0, side, len: L, strength, period, phase }],
+        objects: [{ kind: 'fan', z: L / 2, x: -side * (W / 2 + 3), y: 0, side, len: L, strength }],
         envelope: W / 2 + 4.5,
       };
     },

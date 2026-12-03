@@ -576,20 +576,21 @@ function stepObject(o, t, dt, car, speed, world, truck) {
       b.setLinvel({ x: v.x * c + v.z * s2, y: v.y, z: -v.x * s2 + v.z * c }, true);
     }
   } else if (o.kind === 'fan') {
-    // gusts: blowing, easing off, blowing again
-    o.gust = Math.max(0, Math.sin(2 * Math.PI * (t / d.period + d.phase))) ** 0.7;
-    if (o.gust > 0.01) {
-      const dir = { x: Math.cos(h) * d.side, z: -Math.sin(h) * d.side }; // local +x is (cos h, −sin h)
-      world.bodies.forEach((b) => {
-        if (!b.isDynamic()) return;
-        const p = b.translation();
-        const l = toLocal(d.x, d.z, h, p.x, p.z);
-        // inside the stretch, between the fan and a little past the far edge, below head height
-        if (Math.abs(l.lz) > d.len / 2 || l.lx * d.side < 0 || l.lx * d.side > LEVEL_W + 9 || p.y > d.y + 6) return;
-        const k = b.mass() * d.strength * o.gust * dt;
-        b.applyImpulse({ x: dir.x * k, y: 0, z: dir.z * k }, true);
-      });
-    }
+    // a steady wind (spec §22). A push on the chassis is soaked up by the tyres' side grip, so the wind
+    // carries whatever is in it sideways, like a moving floor (as the turntable does): the truck drifts
+    // at `strength` m/s unless the team steers a little into it. Its load drifts with it.
+    o.gust = 1;
+    const step = d.strength * dt;
+    const dir = { x: Math.cos(h) * d.side * step, z: -Math.sin(h) * d.side * step }; // local +x is (cos h, −sin h)
+    world.bodies.forEach((b) => {
+      if (!b.isDynamic()) return;
+      const p = b.translation();
+      const l = toLocal(d.x, d.z, h, p.x, p.z);
+      const across = l.lx * d.side; // from the middle of the trail toward the downwind side
+      // inside the stretch, from the fan to a little past the far edge, below head height
+      if (Math.abs(l.lz) > d.len / 2 || across < -(LEVEL_W / 2 + 2.5) || across > LEVEL_W / 2 + 9 || p.y > d.y + 6) return;
+      b.setTranslation({ x: p.x + dir.x, y: p.y, z: p.z + dir.z }, true);
+    });
   } else if (o.kind === 'spinner') {
     o.body.setNextKinematicRotation(yawQ(h + spinnerAngle(d, t)));
   } else if (o.kind === 'cannonball') {

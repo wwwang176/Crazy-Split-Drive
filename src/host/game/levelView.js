@@ -388,7 +388,7 @@ export function createLevelView(scene, level, phys) {
       specials.push(() => {
         const t = phys.time();
         rotor.rotation.z -= 0.05 + o.gust * 0.6;
-        streakMat.opacity = 0.18 + 0.7 * o.gust; // a faint draught always, bright in a gust
+        streakMat.opacity = 0.15 + 0.55 * o.gust; // the wind never stops
         for (const st of streaks) {
           const u = (t * (0.45 + 0.9 * o.gust) + st.off) % 1; // position across, fan → far side
           const p = at(d.side * (1.5 + u * across), st.lz);

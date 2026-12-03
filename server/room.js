@@ -43,8 +43,6 @@ export class Room {
   }
 
   clearTimers() {
-    clearTimeout(this.summaryTimer);
-    this.summaryTimer = null;
     for (const t of this.graceTimers.values()) clearTimeout(t);
     this.graceTimers.clear();
   }
@@ -173,8 +171,6 @@ export class Room {
   }
 
   beginLevel({ rotate = true } = {}) {
-    clearTimeout(this.summaryTimer);
-    this.summaryTimer = null;
     this.refillSeats();
     const prev = this.roles;
     this.assign(rotate || !prev.size ? prev : null);
@@ -227,7 +223,7 @@ export class Room {
     const top = this.topResetter(this.run.cur.resetBy);
     this.summary = { levelNo: this.run.levelNo, timeMs: t, resets: this.run.cur.resets, top, falls: this.run.cur.resetBy.fall ?? 0, cargo: c };
     this.phase = 'summary';
-    this.summaryTimer = setTimeout(() => this.next(), LIMITS.summaryMs);
+    // stays on the summary until the host presses 下一關 (no timer)
     this.changed();
   }
 

@@ -69,7 +69,7 @@ test('reset: only role holders, deduped within 2 s, counted per player', () => {
   expect(r.run.cur.resetBy.fall).toBe(1);
 });
 
-test('finish → summary → auto next level with rotated roles; skip does not count', () => {
+test('finish → summary waits for the host → next level with rotated roles; skip does not count', () => {
   const { r, ps } = withPlayers(3);
   r.start();
   const before = r.roles.get(ps[0].id).join();
@@ -77,7 +77,9 @@ test('finish → summary → auto next level with rotated roles; skip does not c
   r.hostFinish({ timeMs: 90000 });
   expect(r.phase).toBe('summary');
   expect(r.summary).toMatchObject({ levelNo: 1, timeMs: 90000, resets: 1, top: { name: 'P0', count: 1 } });
-  advance(LIMITS.summaryMs);
+  advance(60000);
+  expect(r.phase).toBe('summary'); // no auto-advance
+  r.next();
   expect(r.phase).toBe('playing');
   expect(r.run.levelNo).toBe(2);
   expect(r.roles.get(ps[0].id).join()).not.toBe(before);

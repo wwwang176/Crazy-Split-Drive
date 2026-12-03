@@ -108,7 +108,7 @@ function render() {
   if (view.phase === 'summary') {
     releaseAll();
     const s = view.summary;
-    return msg(`<b>第 ${s.levelNo} 關過關！</b><div>時間 ${fmtTime(s.timeMs)}・重置 ${s.resets} 次</div><div class="muted">下一關馬上開始，角色會輪換</div>`);
+    return msg(`<b>第 ${s.levelNo} 關過關！</b><div>時間 ${fmtTime(s.timeMs)}・重置 ${s.resets} 次</div><div class="muted">等主持人按下一關，角色會輪換</div>`);
   }
   if (view.phase === 'final') {
     releaseAll();

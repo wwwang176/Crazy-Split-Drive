@@ -443,7 +443,7 @@ function renderSummary(s) {
     <h1>第 ${s.levelNo} 關過關！</h1>
     <div class="stats">${stat(fmtTime(s.timeMs), '時間')}${stat(s.resets, '重置次數')}${stat(s.falls, '掉下去')}${s.cargo ? stat(`${s.cargo.delivered}/${s.cargo.total}`, '送達貨物') : ''}</div>
     <div class="awards">${s.top ? `這一關最常按重置：<b>${esc(s.top.name)}</b>（${s.top.count} 次）` : '這一關沒有人按重置，太強了！'}</div>
-    <div class="muted" style="text-align:center;font-size:22px">下一關馬上開始，所有人輪換角色</div>
+    <div class="muted" style="text-align:center;font-size:22px">按「下一關」繼續，所有人會輪換角色</div>
     <div class="row-buttons"><button class="primary big-btn" id="b-next">下一關</button></div>`;
   $('b-next').onclick = () => sock.send({ t: MSG.HOST_NEXT });
 }

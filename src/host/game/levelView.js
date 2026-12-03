@@ -334,7 +334,6 @@ export function createLevelView(scene, level, phys) {
       pivot.position.set(d.x, d.y - 3.3, d.z);
     }
     if (o.body) mirrors.push({ o, mesh });
-    if (o.kind === 'ferry') buildSpecial(o); // its posts and cables
   }
 
   function buildSpecial(o) {
@@ -511,12 +510,6 @@ export function createLevelView(scene, level, phys) {
         });
         mesh.instanceMatrix.needsUpdate = true;
       });
-    } else if (o.kind === 'ferry') {
-      // posts at the four corners of the pit and a cable along each side, the deck runs between them
-      const half = d.w / 2 + 0.35;
-      for (const lz of [-d.len / 2, d.len / 2]) for (const sx of [-1, 1]) box(0.3, 2.6, 0.3, postMat, sx * half, d.y + 0.4, lz);
-      const cable = new THREE.MeshStandardMaterial({ color: 0x5a5550, roughness: 0.6 });
-      for (const sx of [-1, 1]) box(0.06, 0.06, d.len, cable, sx * half, d.y + 1.5, 0).castShadow = false;
     }
   }
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { buildTerrain, roadIndex, terrainTriangles, toWorld } from '../../../shared/level/generate.js';
 import { createRng } from '../../../shared/rng.js';
-import { roadSkirt, roadTop } from './roadGeometry.js';
+import { APRON, apron, roadSkirt, roadTop } from './roadGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const textures = {};
@@ -147,6 +147,9 @@ export function createLevelView(scene, level, phys) {
   const beamMat = new THREE.MeshStandardMaterial({ color: 0x8a6c50, roughness: 1 });
   const moundMat = new THREE.MeshStandardMaterial({ map: dirt(), roughness: 1, flatShading: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const moundSide = new THREE.MeshStandardMaterial({ color: 0xa8916f, roughness: 1, flatShading: true });
+  const moundSideMat = new THREE.MeshStandardMaterial({ map: dirt(), roughness: 1, flatShading: true, side: THREE.DoubleSide });
+  const iceSideMat = iceMat.clone();
+  iceSideMat.side = THREE.DoubleSide;
   // overlapping see-through strips (crossings, around the discs) are drawn in one fixed order,
   // otherwise the order flips with the camera and the overlap flickers
   let order = 10;
@@ -167,6 +170,9 @@ export function createLevelView(scene, level, phys) {
               const rb = drapedRibbon(part, t, 0.25);
               const mesh = add(new THREE.Mesh(geo(rb.positions, rb.indices, rb.uvs), moundMat), true, true);
               mesh.renderOrder = order++;
+              // the bumps carry on over the ground beside the trail (no smooth lane round them)
+              const ap = apron(part, t.heightAt, 0.06);
+              add(new THREE.Mesh(geo(ap.positions, ap.indices, ap.uvs), moundSideMat), true, true);
             } else if (first.deck) {
               const t = roadTop(part);
               const dirtDeck = first.deck === 'dirt';
@@ -178,13 +184,17 @@ export function createLevelView(scene, level, phys) {
               const rb = drapedRibbon(part, t, 0.05);
               const mesh = add(new THREE.Mesh(geo(rb.positions, rb.indices, rb.uvs), iceMat), false, true);
               mesh.renderOrder = order++;
+              // the sheet runs on over the ground beside the trail, as far as the ice under the wheels does
+              const ap = apron(part, t.heightAt, 0.07);
+              const side = add(new THREE.Mesh(geo(ap.positions, ap.indices, ap.uvs), iceSideMat), false, true);
+              side.renderOrder = order++;
               part.forEach((p, k) => {
                 if (k % 2) return;
                 const a = part[Math.max(0, k - 1)];
                 const b = part[Math.min(part.length - 1, k + 1)];
                 const L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
                 for (const side of [-1, 1]) {
-                  const off = p.w / 2 + 0.6 + ((k * 7919) % 10) / 10;
+                  const off = p.w / 2 + APRON + 0.3 + ((k * 7919) % 10) / 10;
                   const x = p.x + ((b.z - a.z) / L) * off * side;
                   const z = p.z - ((b.x - a.x) / L) * off * side;
                   const r = 0.25 + ((k * 31 + (side > 0 ? 7 : 0)) % 5) * 0.08;
@@ -532,7 +542,7 @@ export function createLevelView(scene, level, phys) {
       const sz = (H(k, Math.min(t.rows - 1, r + 1)) - H(k, Math.max(0, r - 1))) / (2 * t.cellSize);
       const fc = colourAt(h, Math.hypot(sx, sz));
       // trails and disc clearings are painted: bare dirt (gravel, ice) fading out past the edge
-      const paint = 0.92 * (1 - ss(-0.6, 2.2, edge));
+      const paint = 0.92 * (1 - ss(-0.6, t.surface[i] === 1 ? 3.2 : 2.2, edge)); // gravel: as far as its grip runs
       if (paint > 0) fc.lerp(t.surface[i] === 1 ? gravelCol : dirtCol, paint); // ice is a sheet laid on top (above)
       col.push(fc.r, fc.g, fc.b);
     }
@@ -541,7 +551,7 @@ export function createLevelView(scene, level, phys) {
   tg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   tg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   tg.computeVertexNormals();
-  add(new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true })), false, true);
+  add(new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })), false, true);
 
   const water = add(
     new THREE.Mesh(

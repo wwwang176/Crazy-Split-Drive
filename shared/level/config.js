@@ -44,7 +44,7 @@ export const LEVEL = {
   heightStep: 0, // discs share one height so trails can cross anywhere (variety comes from hills and obstacles)
   rampPeak: 0.12, // peak grade of height-change ramps
   terrainBelow: 7, // valley floor depth beside the ridge
-  terrainCell: 2,
+  terrainCell: 1,
   terrainMargin: 110,
   ridgeSlope: 0.9, // embankment side slope (≈42°)
   plazaSlope: 0.35,
@@ -57,7 +57,7 @@ export const LEVEL = {
   bankCrest: 4,
   bankCapSlope: 2.2, // steepest rise allowed next to any trail or disc apron
   carveDepth: 12,
-  terrainSmoothPasses: 3, // blur passes over ground away from trails (no razor peaks / V valleys)
+  terrainSmoothPasses: 12, // blur passes over ground away from trails (no razor peaks / V valleys)
   smoothFrom: 6, // m past a trail edge before smoothing starts
   smoothRamp: 14, // m over which it fades in
   // relief: hills and dips between obstacles (spec §14)

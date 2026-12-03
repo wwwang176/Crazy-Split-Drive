@@ -1,5 +1,5 @@
 import { buildTerrain, roadIndex, terrainTriangles, toLocal, toWorld } from '../../../shared/level/generate.js';
-import { roadCollider, roadTop } from './roadGeometry.js';
+import { apron, roadCollider, roadTop } from './roadGeometry.js';
 
 const GRIP = { gravel: 0.4, ice: 0.04 }; // tyre grip on special surfaces (1 = dirt); ice: almost none, but a stopped truck can still creep off it
 
@@ -37,6 +37,7 @@ function bridgeTwist(pairs, dt) {
 export function createLevelPhysics(R, world, level, opts = {}) {
   const grip = new Map(); // collider handle → grip of its surface
   const idx = roadIndex(level);
+  const terrain = opts.terrain ?? buildTerrain(level);
 
   for (const s of level.sections) {
     for (const r of s.routes) {
@@ -55,6 +56,12 @@ export function createLevelPhysics(R, world, level, opts = {}) {
           }
           const col = world.createCollider(R.ColliderDesc.trimesh(vertices, indices).setFriction(run.surf === 'ice' ? 0.01 : 0.9));
           if (GRIP[run.surf]) grip.set(col.handle, GRIP[run.surf]);
+          // ice, gravel and moguls run on over the ground beside the trail: no edge to drive round them on
+          if (run.surf || run.deck === 'dirt') {
+            const a = apron(run.pts, terrain.heightAt);
+            const side = world.createCollider(R.ColliderDesc.trimesh(new Float32Array(a.positions), new Uint32Array(a.indices)).setFriction(run.surf === 'ice' ? 0.01 : 0.9));
+            if (GRIP[run.surf]) grip.set(side.handle, GRIP[run.surf]);
+          }
         }
       }
     }
@@ -63,7 +70,6 @@ export function createLevelPhysics(R, world, level, opts = {}) {
 
 
   // terrain: a triangle mesh with the same split as the drawn ground and heightAt (spec §14)
-  const terrain = opts.terrain ?? buildTerrain(level);
   {
     const { rows, cols, cellSize, minX, minZ, heights } = terrain;
     const v = new Float32Array(rows * cols * 3);

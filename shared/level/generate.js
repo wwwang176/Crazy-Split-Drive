@@ -912,13 +912,15 @@ function segmentIndex(level, cell = 12) {
             const dx = sg.bx - sg.ax;
             const dz = sg.bz - sg.az;
             const L2 = dx * dx + dz * dz || 1;
-            const t = Math.max(0, Math.min(1, ((x - sg.ax) * dx + (z - sg.az) * dz) / L2));
+            const raw = ((x - sg.ax) * dx + (z - sg.az) * dz) / L2;
+            const t = Math.max(0, Math.min(1, raw));
             if ((t <= 0 && sg.openA) || (t >= 1 && sg.openB)) {
               // past the end of a trail that stops at a pit: keep only its "nothing rises onto me" cap
               const cx0 = t <= 0 ? sg.ax : sg.bx;
               const cz0 = t <= 0 ? sg.az : sg.bz;
               const d0 = Math.hypot(cx0 - x, cz0 - z);
-              if (d0 <= radius) out.push({ sg, d: d0, y: t <= 0 ? sg.ay : sg.by, beyond: true });
+              // past: how far out over the pit, along the trail
+              if (d0 <= radius) out.push({ sg, d: d0, y: t <= 0 ? sg.ay : sg.by, beyond: true, past: (t <= 0 ? -raw : raw - 1) * Math.sqrt(L2) });
               continue;
             }
             const cx = sg.ax + dx * t;
@@ -938,6 +940,15 @@ function segmentIndex(level, cell = 12) {
  * chosen by slow world-space noise so neighbouring trails agree; flat aprons at the discs; deep
  * cuts under bridges / gaps / platforms. heights[r * cols + c], r along z, c along x.
  */
+// Rounded versions of max(0, x), min and max: the banks, ridges and valleys beside a trail get a soft toe
+// and a rounded crest instead of a crease (k: how far the rounding reaches, in metres)
+const sramp = (x, k) => (x <= -k ? 0 : x >= k ? x : ((x + k) * (x + k)) / (4 * k));
+const smin = (a, b, k) => {
+  const h = Math.max(k - Math.abs(a - b), 0) / k;
+  return Math.min(a, b) - (h * h * k) / 4;
+};
+const smax = (a, b, k) => -smin(-a, -b, k);
+
 export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL.terrainMargin) {
   const noise = createNoise(level.terrainSeed);
   const modeNoise = createNoise((level.terrainSeed ^ 0x5bd1e995) >>> 0);
@@ -966,11 +977,13 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
       let cut = Infinity;
       let cap = Infinity; // nothing may rise onto any trail or its dirt edge
       let nearest = null;
+      let pitD = Infinity; // m to the nearest trail end this point lies out past (over its pit)
       for (const q of idx.near(x, z, R)) {
         const { sg, d, y } = q;
         const i = r * cols + c;
         clearance[i] = Math.min(clearance[i], d - sg.half);
         if (q.beyond) {
+          if (q.past > 0.3) pitD = Math.min(pitD, d);
           cap = Math.min(cap, y - 0.12 + Math.max(0, d - 0.3) * L.bankCapSlope);
           continue;
         }
@@ -983,12 +996,12 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
           cut = Math.min(cut, y - L.carveDepth + Math.max(0, d - (sg.w / 2 + 2)) * 1.4);
           continue;
         }
-        h = Math.min(h, y - L.terrainBelow + Math.max(0, d - 14) * 0.9); // valley beside the ridge
+        h = smin(h, y - L.terrainBelow + sramp(d - 14, 3) * 0.9, 3); // valley beside the ridge
         cap = Math.min(cap, y - 0.12 + Math.max(0, d - (sg.half + L.bankEdge)) * L.bankCapSlope);
         if (!nearest || d < nearest.d) nearest = q;
       }
       // the ridge follows the nearest trail only (a max over all would spill a crest onto a descending trail)
-      if (nearest) emb = nearest.y - 0.12 - Math.max(0, nearest.d - (nearest.sg.w / 2 + 0.3)) * L.ridgeSlope;
+      if (nearest) emb = nearest.y - 0.12 - sramp(nearest.d - (nearest.sg.w / 2 + 0.3), 1) * L.ridgeSlope;
       let pad = -Infinity;
       for (const p of level.plazas) {
         const d = Math.max(0, Math.hypot(x - p.x, z - p.z) - p.r - L.apron);
@@ -1004,7 +1017,7 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
         pad = Math.max(pad, p.y - 0.05 - d * L.plazaSlope);
         cap = Math.min(cap, p.y - 0.05 + d * L.bankCapSlope);
       }
-      const ridge = Math.max(h, emb, pad);
+      const ridge = smax(smax(h, emb, 2), pad, 1);
       let v = ridge;
       if (nearest) {
         // banks: rise beside the trail to a crest, then natural ground (no higher than a gentle climb)
@@ -1014,14 +1027,15 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
           const { y, d } = nearest;
           const d0 = nearest.sg.half + L.bankEdge;
           const d2 = d0 + L.bankHeight / L.bankSlope + L.bankCrest;
-          const berm = y - 0.12 + Math.min(Math.max(0, d - d0) * L.bankSlope, L.bankHeight, L.bankHeight - Math.max(0, d - d2) * 0.7);
-          const bank = Math.max(pad, Math.min(Math.max(nat, berm), y - 0.12 + L.bankHeight + Math.max(0, d - d2) * 0.6));
+          const berm = y - 0.12 + smin(sramp(d - d0, 1) * L.bankSlope, L.bankHeight - sramp(d - d2, 2) * 0.7, 2.5);
+          const bank = smax(pad, smin(smax(nat, berm, 2.5), y - 0.12 + L.bankHeight + sramp(d - d2, 2) * 0.6, 2.5), 1);
           v = ridge + (bank - ridge) * m;
         }
       }
-      v = Math.min(v, cap, cut);
-      // never carve away the ground right under a normal trail (bridge abutments)
-      if (nearest && nearest.d <= nearest.sg.w / 2 + 0.3) v = Math.max(v, emb);
+      v = smin(smin(v, cap, 0.6), cut, 1.5);
+      // never carve away the ground right under a normal trail (bridge abutments), but past the end of a
+      // trail that stops at a pit the ground drops away at once (a ledge there would catch a bridge's planks)
+      if (nearest && pitD >= nearest.d && nearest.d <= nearest.sg.w / 2 + 0.3) v = Math.max(v, emb);
       heights[r * cols + c] = v;
     }
   }

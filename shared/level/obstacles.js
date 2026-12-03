@@ -7,8 +7,8 @@ import { LEVEL } from './config.js';
 // objects: moving / special things the host builds (gate, sweeper, ...).
 
 const W = LEVEL.roadW;
-/** Pile trap layout: 5 columns of 1.3 m piles, 0.25 m apart, across the 8 m trail. */
-export const PILE = { cols: 5, pitch: 1.55, half: 0.65 };
+/** Pile trap layout: 9 columns of 1.3 m piles, 0.25 m apart: across the 8 m trail and on past its dirt edges. */
+export const PILE = { cols: 9, pitch: 1.55, half: 0.65 };
 const S = LEVEL.sample;
 export const smooth = (t) => t * t * (3 - 2 * t);
 
@@ -161,8 +161,9 @@ export const OBSTACLES = {
       return {
         length: L,
         segments: [straight(0, L)],
-        objects: [{ kind: 'gate', z: L / 2, x: 0, y: 0, w: W + 2, period, phase, openFrac: 0.45 }],
-        envelope: W / 2 + 1.5,
+        // the bar reaches past the dirt edges into the ground beside: no way round its ends
+        objects: [{ kind: 'gate', z: L / 2, x: 0, y: 0, w: W + 5, period, phase, openFrac: 0.45 }],
+        envelope: W / 2 + 0.5,
       };
     },
   },
@@ -259,7 +260,7 @@ export const OBSTACLES = {
         length: L,
         segments: [straight(0, L)],
         objects: [{ kind: 'pendulum', z: L / 2, x: 0, y: 0, arm: 7.5, pivotH: 9.0, maxAngle: 1.1, radius: 1.3, period, phase, postX: 8.8 }],
-        envelope: 9.3, // posts sit outside the ball's swing
+        envelope: 8.2, // the ball's swing; the posts stand on the ground beside, leaving no lane round them
       };
     },
   },
@@ -371,9 +372,9 @@ export const OBSTACLES = {
       dir: rng.chance(0.5) ? 1 : -1,
     }),
     build({ period, phase, dir }) {
-      const R = 6.5;
+      const R = 8; // the disc runs on past the trail's edges: no driving round it
       const lead = 4;
-      const w = 15; // flat ground all round the disc
+      const w = 13;
       const L = lead + 2 * R + lead;
       return {
         length: L,
@@ -385,7 +386,7 @@ export const OBSTACLES = {
           ],
         ],
         objects: [{ kind: 'turntable', z: L / 2, x: 0, y: 0.02, radius: R, lane: 5, period, phase, dir }],
-        envelope: w / 2 + 0.5,
+        envelope: w / 2,
       };
     },
   },
@@ -436,7 +437,7 @@ export const OBSTACLES = {
     // revolving door turning on its own: three arms round a hub. On one side the arms move with
     // the car (ride a compartment through, with timing); on the other side they come at you.
     params: (rng, ext) => ({
-      arm: ext === 'min' ? 5 : ext === 'max' ? 5.5 : rng.range(5, 5.5),
+      arm: ext === 'min' ? 7.8 : ext === 'max' ? 8.2 : rng.range(7.8, 8.2), // the tips sweep past the dirt edges
       period: ext === 'min' ? 8 : ext === 'max' ? 12 : rng.range(8, 12),
       phase: rng.next(),
       dir: rng.chance(0.5) ? 1 : -1,
@@ -454,7 +455,7 @@ export const OBSTACLES = {
           ],
         ],
         objects: [{ kind: 'spinner', z: L / 2, x: 0, y: 0, arm, period, phase, dir }],
-        envelope: w / 2 + 0.5,
+        envelope: w / 2,
       };
     },
   },
@@ -472,7 +473,9 @@ export const OBSTACLES = {
       const objects = [];
       for (let k = 0; k < rows; k++) {
         const open = first * (k % 2 ? -1 : 1) * 3; // centre of the 5.4 m opening
-        for (let x = -w / 2 + 0.4; x <= w / 2 - 0.4 + 1e-6; x += 1.15) {
+        // the row runs on past the dirt edges, so the opening is the only way through
+        for (let i = 0; i < 15; i++) {
+          const x = (i - 7) * 1.15;
           if (Math.abs(x - open) < 2.7) continue;
           objects.push({ kind: 'post', z: lead + k * gap, x, y: 0, hx: 0.25, hy: 0.7, hz: 0.25 });
         }
@@ -488,7 +491,7 @@ export const OBSTACLES = {
         ],
         // marker (no body) at the piece start: the way through, for the autopilot
         objects: [...objects, { kind: 'slalom', z: 0, x: 0, y: 0, lead, gap, rows, first, amp: 3 }],
-        envelope: w / 2 + 0.5,
+        envelope: w / 2,
       };
     },
   },
@@ -522,8 +525,8 @@ export const OBSTACLES = {
             y: 0,
             radius: 0.8,
             height: 1.1, // ball centre above the trail
-            cannonX: -side * 5.4, // the cannon stands at the trail edge
-            from: -side * 4.2, // muzzle
+            cannonX: -side * 7.4, // the cannon stands on the ground past the dirt edge (no lane behind it)
+            from: -side * 6.2, // muzzle
             to: side * 9, // gone into the far side
             speed: 11,
             period: period * (1 + 0.13 * i),
@@ -531,7 +534,7 @@ export const OBSTACLES = {
             side,
           };
         }),
-        envelope: w / 2 + 0.5,
+        envelope: w / 2,
       };
     },
   },
@@ -543,9 +546,9 @@ export const OBSTACLES = {
       const objects = [];
       for (let k = 0; k < walls; k++) {
         const z = 4 + k * 8;
-        const off = k % 2 ? 0.55 : 0;
-        for (let x = -3.2 + off; x <= 3.2; x += 0.9) objects.push({ kind: 'crate', z, x, y: 0.4, size: 0.8 });
-        for (let x = -2.75 + off; x <= 2.75; x += 0.9) objects.push({ kind: 'crate', z, x, y: 1.2, size: 0.8 });
+        // thirteen across: over the dirt edges too; twelve on top
+        for (let i = 0; i < 13; i++) objects.push({ kind: 'crate', z, x: (i - 6) * 0.9, y: 0.4, size: 0.8 });
+        for (let i = 0; i < 12; i++) objects.push({ kind: 'crate', z, x: (i - 5.5) * 0.9, y: 1.2, size: 0.8 });
       }
       return { length: L, segments: [straight(0, L)], objects, envelope: W / 2 };
     },

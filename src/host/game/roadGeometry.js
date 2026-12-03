@@ -79,3 +79,43 @@ export function roadCollider(seg) {
     indices: new Uint32Array([...t.indices, ...k.indices.map((i) => i + base)]),
   };
 }
+
+/** How far a surface obstacle (ice, gravel, moguls) runs on past the trail edge, over the ground beside. */
+export const APRON = 2.6;
+
+/**
+ * A surface laid on the ground either side of a trail, from its edge out APRON metres: draped on
+ * heightAt (+ lift), plus the trail's mogul bumps when it has them. {positions, uvs, indices}.
+ */
+export function apron(seg, heightAt, lift = 0.04, steps = 4) {
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  const f = frames(seg);
+  for (const side of [1, -1]) {
+    let dist = 0;
+    seg.forEach((p, i) => {
+      if (i) dist += Math.hypot(p.x - seg[i - 1].x, p.z - seg[i - 1].z);
+      const edge = side > 0 ? f[i].L : f[i].R;
+      const [nx, nz] = [(edge[0] - p.x) / (p.w / 2), (edge[2] - p.z) / (p.w / 2)];
+      const base = positions.length / 3;
+      for (let k = 0; k <= steps; k++) {
+        const o = (APRON * k) / steps;
+        const x = edge[0] + nx * o;
+        const z = edge[2] + nz * o;
+        const y = k === 0 ? edge[1] : heightAt(x, z) + lift + (p.bump ?? 0);
+        positions.push(x, y, z);
+        uvs.push(k / steps, dist / 8);
+      }
+      if (i) {
+        const prev = base - (steps + 1);
+        for (let k = 0; k < steps; k++) {
+          const [a, b, c, d] = [prev + k, prev + k + 1, base + k, base + k + 1];
+          if (side > 0) indices.push(a, c, b, b, c, d);
+          else indices.push(a, b, c, b, d, c);
+        }
+      }
+    });
+  }
+  return { positions, uvs, indices };
+}

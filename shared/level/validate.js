@@ -54,10 +54,13 @@ export function validateLevel(level, { terrain = true } = {}) {
     const t = buildTerrain(level);
     outer: for (const s of sections) {
       for (const r of s.routes) {
-        for (const seg of r.segments) {
+        for (let si = 0; si < r.segments.length; si++) {
+          const seg = r.segments[si];
           for (let i = 0; i < seg.length; i++) {
             const p = seg[i];
             const h = t.heightAt(p.x, p.z);
+            // the very end of a trail at a pit is the lip of the drop: the ground sampled there takes in the pit
+            const lip = (i === 0 && si > 0) || (i === seg.length - 1 && si < r.segments.length - 1);
             if (h > p.y - 0.02) {
               err(`terrain above trail at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
               break outer;
@@ -82,7 +85,7 @@ export function validateLevel(level, { terrain = true } = {}) {
               err(`no valley under bridge at ${p.x.toFixed(0)},${p.z.toFixed(0)}`);
               break outer;
             }
-            if (!p.deck && h < p.y - 0.8) {
+            if (!p.deck && !lip && h < p.y - 0.8) {
               err(`trail not on its ridge at ${p.x.toFixed(0)},${p.z.toFixed(0)} (${(p.y - h).toFixed(2)})`);
               break outer;
             }

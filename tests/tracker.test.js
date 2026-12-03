@@ -15,7 +15,8 @@ function findCrossing() {
           for (let b = 0; b < sec.routes.length; b++) {
             if (b === a) continue;
             const pb = sec.routes[b].segments.flat().find((q) => Math.hypot(q.x - pa.x, q.z - pa.z) < 1.5);
-            if (pb && !A.spans.some(([x, y]) => s > x - 30 && s < y + 30)) return { lvl, sec, a, b, s };
+            // room on both sides of the crossing for the tests' 40 m drives
+            if (pb && s > 45 && s < A.length - 45 && !A.spans.some(([x, y]) => s > x - 30 && s < y + 30)) return { lvl, sec, a, b, s };
           }
         }
       }

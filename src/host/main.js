@@ -12,6 +12,7 @@ import { createCargo } from './game/cargo.js';
 import { createCar, createWorld, fixedStepper } from './game/vehicle.js';
 import { createInterpolator, yawOf } from './game/interp.js';
 import { buildLevelFor } from './game/levels.js';
+import { createLevelLoader } from './game/levelLoader.js';
 
 await RAPIER.init();
 
@@ -35,6 +36,7 @@ app.innerHTML = `
   <canvas id="tacho" class="hidden"></canvas>
   <div class="seed" id="seed"></div>
   <div class="center-msg hidden" id="center"></div>
+  <div class="loading hidden" id="loading"><div class="spinner"></div><div>地圖生成中…</div></div>
   <section class="panel lobby hidden" id="p-lobby">
     <div class="qr-box"><canvas id="qr"></canvas><div class="code" id="code"></div><div class="url" id="url"></div></div>
     <div class="lobby-right">
@@ -54,6 +56,8 @@ const inputs = new InputBoard();
 const gfx = createScene(document.getElementById('scene'));
 const stepper = fixedStepper(1 / 60);
 const interp = createInterpolator();
+const loader = createLevelLoader();
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 const movingBodies = () => [game.car.body, ...game.cargo.boxes.map((b) => b.body), ...game.level.bodies()];
 
 let view = null;
@@ -134,7 +138,9 @@ function onState(v) {
   if (v.phase === 'playing') {
     const key = `${run.levelNo}:${run.seed}`;
     if (key !== game.key) startLevel(run);
-    if (run.paused) {
+    if (game.loading) {
+      // the level is still being built: startLevel picks up the pause state when it is done
+    } else if (run.paused) {
       game.running = false;
       game.countdownEnd = 0;
       inputs.releaseAll();
@@ -147,11 +153,28 @@ function onState(v) {
   renderUi();
 }
 
-function startLevel(run) {
+// the level comes from the loader's worker while a loading screen shows; then the physics and meshes are
+// made here (a second or so)
+async function startLevel(run) {
   disposeLevel();
-  game.key = `${run.levelNo}:${run.seed}`;
+  const key = `${run.levelNo}:${run.seed}`;
+  game.key = key;
+  game.loading = true;
+  $('loading').classList.remove('hidden');
+  const t0 = performance.now();
+  const pre = await loader.get(run.seed);
+  const t1 = performance.now();
+  await nextFrame(); // let the loading screen show before the main thread is busy
+  await nextFrame();
+  if (game.key !== key) return; // a newer level was asked for meanwhile
+  run = view?.run && `${view.run.levelNo}:${view.run.seed}` === key ? view.run : run; // the latest state
   game.world = createWorld(RAPIER);
-  game.level = buildLevelFor(RAPIER, game.world, gfx.scene, run.seed);
+  game.level = buildLevelFor(RAPIER, game.world, gfx.scene, run.seed, pre);
+  if (DEBUG) console.info(`level ${key}: waited ${Math.round(t1 - t0)} ms for the worker, built in ${Math.round(performance.now() - t1)} ms`);
+  game.loading = false;
+  $('loading').classList.add('hidden');
+  loader.keep([run.seed, run.nextSeed]);
+  loader.prefetch(run.nextSeed);
   game.checkpoint = Math.min(run.checkpoint, game.level.finishIndex - 1);
   game.elapsedMs = run.elapsedMs;
   game.finished = false;
@@ -169,7 +192,10 @@ function startLevel(run) {
   inputs.releaseAll();
   sock.send({ t: MSG.HOST_MAP, map: game.level.mapData });
   game.wasPaused = run.paused;
-  if (!run.paused) beginCountdown();
+  if (run.paused) {
+    game.running = false;
+    game.countdownEnd = 0;
+  } else beginCountdown();
   $('seed').textContent = `seed ${run.seed.toString(16)}`;
 }
 

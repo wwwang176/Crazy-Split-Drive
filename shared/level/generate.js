@@ -864,14 +864,17 @@ export function roadIndex(level, cell = 12) {
 /** Path pieces as short segments for distance queries: [{ax,az,bx,bz,ay,by,w,carve}] in a hash grid. */
 function segmentIndex(level, cell = 12) {
   const grid = new Map();
+  const key = (i, j) => (i + 32768) * 65536 + (j + 32768); // numeric: no string per lookup
+  let stamp = 0; // per query: a segment listed in several grid cells is measured once
   const add = (sg) => {
+    sg.seen = 0;
     const i0 = Math.floor(Math.min(sg.ax, sg.bx) / cell);
     const i1 = Math.floor(Math.max(sg.ax, sg.bx) / cell);
     const j0 = Math.floor(Math.min(sg.az, sg.bz) / cell);
     const j1 = Math.floor(Math.max(sg.az, sg.bz) / cell);
     for (let i = i0; i <= i1; i++)
       for (let j = j0; j <= j1; j++) {
-        const k = `${i},${j}`;
+        const k = key(i, j);
         if (!grid.has(k)) grid.set(k, []);
         grid.get(k).push(sg);
       }
@@ -903,12 +906,14 @@ function segmentIndex(level, cell = 12) {
       const n = Math.ceil(radius / cell);
       const ci = Math.floor(x / cell);
       const cj = Math.floor(z / cell);
-      const seen = new Set();
+      const st = ++stamp;
       for (let i = ci - n; i <= ci + n; i++)
-        for (let j = cj - n; j <= cj + n; j++)
-          for (const sg of grid.get(`${i},${j}`) ?? []) {
-            if (seen.has(sg)) continue;
-            seen.add(sg);
+        for (let j = cj - n; j <= cj + n; j++) {
+          const list = grid.get(key(i, j));
+          if (!list) continue;
+          for (const sg of list) {
+            if (sg.seen === st) continue;
+            sg.seen = st;
             const dx = sg.bx - sg.ax;
             const dz = sg.bz - sg.az;
             const L2 = dx * dx + dz * dz || 1;
@@ -929,6 +934,7 @@ function segmentIndex(level, cell = 12) {
             // road height carried sideways along the hillside slope (zero on level trails)
             if (d <= radius) out.push({ sg, d, y: sg.ay + (sg.by - sg.ay) * t + (sg.gx ?? 0) * (x - cx) + (sg.gz ?? 0) * (z - cz) });
           }
+        }
       return out;
     },
   };
@@ -949,6 +955,13 @@ const smin = (a, b, k) => {
 };
 const smax = (a, b, k) => -smin(-a, -b, k);
 
+/**
+ * Terrain on a fine grid (cellSize) is worked out exactly only near the trails and discs; further out the
+ * ground is smooth, so it is filled in from a coarse pass (COARSE m) — most of the cost of a 1 m grid saved.
+ */
+const COARSE = 4;
+const EXACT_WITHIN = 24; // m from a trail edge / disc apron: closer than this a fine cell is computed exactly
+
 export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL.terrainMargin) {
   const noise = createNoise(level.terrainSeed);
   const modeNoise = createNoise((level.terrainSeed ^ 0x5bd1e995) >>> 0);
@@ -967,77 +980,110 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
   const surface = new Uint8Array(cols * rows);
   const L = LEVEL;
   const R = 42;
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const x = minX + c * cellSize;
-      const z = minZ + r * cellSize;
-      const nat = level.water - 6 + (noise(x / 110, z / 110, 3) + 0.35) * 55 + bumpHeight(level.bumps, x, z);
-      let h = nat;
-      let emb = -Infinity;
-      let cut = Infinity;
-      let cap = Infinity; // nothing may rise onto any trail or its dirt edge
-      let nearest = null;
-      let pitD = Infinity; // m to the nearest trail end this point lies out past (over its pit)
-      for (const q of idx.near(x, z, R)) {
-        const { sg, d, y } = q;
-        const i = r * cols + c;
-        clearance[i] = Math.min(clearance[i], d - sg.half);
-        if (q.beyond) {
-          if (q.past > 0.3) pitD = Math.min(pitD, d);
-          cap = Math.min(cap, y - 0.12 + Math.max(0, d - 0.3) * L.bankCapSlope);
-          continue;
-        }
-        if (!sg.carve && !sg.deck && !sg.gap && d - sg.w / 2 < trailEdge[i]) {
-          trailEdge[i] = d - sg.w / 2;
-          roadY[i] = y;
-          surface[i] = sg.surface;
-        }
-        if (sg.carve) {
-          cut = Math.min(cut, y - L.carveDepth + Math.max(0, d - (sg.w / 2 + 2)) * 1.4);
-          continue;
-        }
-        h = smin(h, y - L.terrainBelow + sramp(d - 14, 3) * 0.9, 3); // valley beside the ridge
-        cap = Math.min(cap, y - 0.12 + Math.max(0, d - (sg.half + L.bankEdge)) * L.bankCapSlope);
-        if (!nearest || d < nearest.d) nearest = q;
+  // one grid point: height, plus clearance / trailEdge / roadY / surface written at index i of the arrays
+  const point = (x, z, i, clearance, trailEdge, roadY, surface) => {
+    const nat = level.water - 6 + (noise(x / 110, z / 110, 3) + 0.35) * 55 + bumpHeight(level.bumps, x, z);
+    let h = nat;
+    let emb = -Infinity;
+    let cut = Infinity;
+    let cap = Infinity; // nothing may rise onto any trail or its dirt edge
+    let nearest = null;
+    let pitD = Infinity; // m to the nearest trail end this point lies out past (over its pit)
+    for (const q of idx.near(x, z, R)) {
+      const { sg, d, y } = q;
+      clearance[i] = Math.min(clearance[i], d - sg.half);
+      if (q.beyond) {
+        if (q.past > 0.3) pitD = Math.min(pitD, d);
+        cap = Math.min(cap, y - 0.12 + Math.max(0, d - 0.3) * L.bankCapSlope);
+        continue;
       }
-      // the ridge follows the nearest trail only (a max over all would spill a crest onto a descending trail)
-      if (nearest) emb = nearest.y - 0.12 - sramp(nearest.d - (nearest.sg.w / 2 + 0.3), 1) * L.ridgeSlope;
-      let pad = -Infinity;
-      for (const p of level.plazas) {
-        const d = Math.max(0, Math.hypot(x - p.x, z - p.z) - p.r - L.apron);
-        clearance[r * cols + c] = Math.min(clearance[r * cols + c], d);
-        const dd = Math.hypot(x - p.x, z - p.z) - p.r - L.apron; // the disc clearing is bare dirt too
-        if (dd < trailEdge[r * cols + c]) {
-          trailEdge[r * cols + c] = dd;
-          roadY[r * cols + c] = p.y;
-          surface[r * cols + c] = 0;
-        }
-        if (d > R) continue;
-        h = Math.min(h, p.y - L.terrainBelow + Math.max(0, d - 20) * 0.9);
-        pad = Math.max(pad, p.y - 0.05 - d * L.plazaSlope);
-        cap = Math.min(cap, p.y - 0.05 + d * L.bankCapSlope);
+      if (!sg.carve && !sg.deck && !sg.gap && d - sg.w / 2 < trailEdge[i]) {
+        trailEdge[i] = d - sg.w / 2;
+        roadY[i] = y;
+        surface[i] = sg.surface;
       }
-      const ridge = smax(smax(h, emb, 2), pad, 1);
-      let v = ridge;
-      if (nearest) {
-        // banks: rise beside the trail to a crest, then natural ground (no higher than a gentle climb)
-        // sharp hand-over between ridge and bank regions: a blend of the two would be a gentle, climbable slope
-        const m = smoothstep((modeNoise(x / L.bankModeScale, z / L.bankModeScale, 2) - L.bankShare) * 25 + 0.5);
-        if (m > 0) {
-          const { y, d } = nearest;
-          const d0 = nearest.sg.half + L.bankEdge;
-          const d2 = d0 + L.bankHeight / L.bankSlope + L.bankCrest;
-          const berm = y - 0.12 + smin(sramp(d - d0, 1) * L.bankSlope, L.bankHeight - sramp(d - d2, 2) * 0.7, 2.5);
-          const bank = smax(pad, smin(smax(nat, berm, 2.5), y - 0.12 + L.bankHeight + sramp(d - d2, 2) * 0.6, 2.5), 1);
-          v = ridge + (bank - ridge) * m;
-        }
+      if (sg.carve) {
+        cut = Math.min(cut, y - L.carveDepth + Math.max(0, d - (sg.w / 2 + 2)) * 1.4);
+        continue;
       }
-      v = smin(smin(v, cap, 0.6), cut, 1.5);
-      // never carve away the ground right under a normal trail (bridge abutments), but past the end of a
-      // trail that stops at a pit the ground drops away at once (a ledge there would catch a bridge's planks)
-      if (nearest && pitD >= nearest.d && nearest.d <= nearest.sg.w / 2 + 0.3) v = Math.max(v, emb);
-      heights[r * cols + c] = v;
+      h = smin(h, y - L.terrainBelow + sramp(d - 14, 3) * 0.9, 3); // valley beside the ridge
+      cap = Math.min(cap, y - 0.12 + Math.max(0, d - (sg.half + L.bankEdge)) * L.bankCapSlope);
+      if (!nearest || d < nearest.d) nearest = q;
     }
+    // the ridge follows the nearest trail only (a max over all would spill a crest onto a descending trail)
+    if (nearest) emb = nearest.y - 0.12 - sramp(nearest.d - (nearest.sg.w / 2 + 0.3), 1) * L.ridgeSlope;
+    let pad = -Infinity;
+    for (const p of level.plazas) {
+      const d = Math.max(0, Math.hypot(x - p.x, z - p.z) - p.r - L.apron);
+      clearance[i] = Math.min(clearance[i], d);
+      const dd = Math.hypot(x - p.x, z - p.z) - p.r - L.apron; // the disc clearing is bare dirt too
+      if (dd < trailEdge[i]) {
+        trailEdge[i] = dd;
+        roadY[i] = p.y;
+        surface[i] = 0;
+      }
+      if (d > R) continue;
+      h = Math.min(h, p.y - L.terrainBelow + Math.max(0, d - 20) * 0.9);
+      pad = Math.max(pad, p.y - 0.05 - d * L.plazaSlope);
+      cap = Math.min(cap, p.y - 0.05 + d * L.bankCapSlope);
+    }
+    const ridge = smax(smax(h, emb, 2), pad, 1);
+    let v = ridge;
+    if (nearest) {
+      // banks: rise beside the trail to a crest, then natural ground (no higher than a gentle climb)
+      // sharp hand-over between ridge and bank regions: a blend of the two would be a gentle, climbable slope
+      const m = smoothstep((modeNoise(x / L.bankModeScale, z / L.bankModeScale, 2) - L.bankShare) * 25 + 0.5);
+      if (m > 0) {
+        const { y, d } = nearest;
+        const d0 = nearest.sg.half + L.bankEdge;
+        const d2 = d0 + L.bankHeight / L.bankSlope + L.bankCrest;
+        const berm = y - 0.12 + smin(sramp(d - d0, 1) * L.bankSlope, L.bankHeight - sramp(d - d2, 2) * 0.7, 2.5);
+        const bank = smax(pad, smin(smax(nat, berm, 2.5), y - 0.12 + L.bankHeight + sramp(d - d2, 2) * 0.6, 2.5), 1);
+        v = ridge + (bank - ridge) * m;
+      }
+    }
+    v = smin(smin(v, cap, 0.6), cut, 1.5);
+    // never carve away the ground right under a normal trail (bridge abutments), but past the end of a
+    // trail that stops at a pit the ground drops away at once (a ledge there would catch a bridge's planks)
+    if (nearest && pitD >= nearest.d && nearest.d <= nearest.sg.w / 2 + 0.3) v = Math.max(v, emb);
+    return v;
+  };
+  const k = Math.round(COARSE / cellSize);
+  if (k >= 2) {
+    // coarse pass, its nodes on every k-th fine node
+    const cc = Math.ceil((cols - 1) / k) + 1;
+    const cr = Math.ceil((rows - 1) / k) + 1;
+    const ch = new Float32Array(cc * cr);
+    const cClear = new Float32Array(cc * cr).fill(1e9);
+    const cEdge = new Float32Array(cc * cr).fill(1e9);
+    const cRoad = new Float32Array(cc * cr);
+    const cSurf = new Uint8Array(cc * cr);
+    for (let r = 0; r < cr; r++)
+      for (let c = 0; c < cc; c++) ch[r * cc + c] = point(minX + c * COARSE, minZ + r * COARSE, r * cc + c, cClear, cEdge, cRoad, cSurf);
+    for (let r = 0; r < rows; r++) {
+      const r0 = Math.min(cr - 2, Math.floor(r / k));
+      const fz = r / k - r0;
+      for (let c = 0; c < cols; c++) {
+        const c0 = Math.min(cc - 2, Math.floor(c / k));
+        const fx = c / k - c0;
+        const j = r0 * cc + c0;
+        const near = Math.min(cClear[j], cClear[j + 1], cClear[j + cc], cClear[j + cc + 1]);
+        const i = r * cols + c;
+        if (near < EXACT_WITHIN) {
+          heights[i] = point(minX + c * cellSize, minZ + r * cellSize, i, clearance, trailEdge, roadY, surface);
+          continue;
+        }
+        const lerp2 = (a) => (a[j] * (1 - fx) + a[j + 1] * fx) * (1 - fz) + (a[j + cc] * (1 - fx) + a[j + cc + 1] * fx) * fz;
+        heights[i] = lerp2(ch);
+        clearance[i] = lerp2(cClear);
+      }
+    }
+  } else {
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        heights[i] = point(minX + c * cellSize, minZ + r * cellSize, i, clearance, trailEdge, roadY, surface);
+      }
   }
   // soften peaks, ridges and V-shaped valleys away from the trails (the ground next to a trail keeps
   // its exact shape: banks, ridges, aprons and the rule that nothing rises onto a trail)
@@ -1053,7 +1099,13 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
       }
     }
   }
-  return { minX, minZ, cols, rows, cellSize, heights, trailEdge, roadY, surface, heightAt: (x, z) => sampleGrid(heights, cols, rows, minX, minZ, cellSize, x, z) };
+  return withHeightAt({ minX, minZ, cols, rows, cellSize, heights, clearance, trailEdge, roadY, surface });
+}
+
+/** (Re)attach heightAt to terrain data (it is plain arrays when it comes back from a worker). */
+export function withHeightAt(t) {
+  t.heightAt = (x, z) => sampleGrid(t.heights, t.cols, t.rows, t.minX, t.minZ, t.cellSize, x, z);
+  return t;
 }
 
 const smoothstep = (t) => {
@@ -1066,7 +1118,7 @@ const smoothstep = (t) => {
  * height), so steep banks running across the grid do not turn into saw teeth. The mesh, the collider
  * and heightAt all use this same split.
  */
-const diag00 = (h00, h10, h01, h11) => Math.abs(h00 - h11) <= Math.abs(h10 - h01);
+export const diag00 = (h00, h10, h01, h11) => Math.abs(h00 - h11) <= Math.abs(h10 - h01);
 
 function sampleGrid(hs, cols, rows, minX, minZ, cs, x, z) {
   const fx = (x - minX) / cs;

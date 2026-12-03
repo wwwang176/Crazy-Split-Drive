@@ -78,6 +78,15 @@ body.host { overflow: hidden; }
   position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%);
   font-size: 120px; font-weight: 900; text-shadow: 0 4px 16px #000c; text-align: center; pointer-events: none;
 }
+.loading {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px;
+  background: #14161fe6; font-size: 48px; font-weight: 900; z-index: 5;
+}
+.loading .spinner {
+  width: 96px; height: 96px; border-radius: 50%; border: 12px solid #ffffff22; border-top-color: var(--accent);
+  animation: spin 0.9s linear infinite; /* a transform animation: keeps turning while the page is busy */
+}
+@keyframes spin { to { transform: rotate(360deg); } }
 .center-msg small { display: block; font-size: 40px; font-weight: 700; }
 .toasts { position: absolute; top: 90px; right: 20px; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; pointer-events: none; }
 .toast {

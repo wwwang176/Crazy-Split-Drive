@@ -181,7 +181,9 @@ export class Room {
     if (!rotate && prev.size && this.sameGroup(prev)) this.roles = prev;
     const r = this.run;
     r.levelNo++;
-    r.seed = randomInt(1, 2 ** 31);
+    // the next level's seed is drawn a level ahead, so the projector can build that level in the background
+    r.seed = r.nextSeed ?? randomInt(1, 2 ** 31);
+    r.nextSeed = randomInt(1, 2 ** 31);
     r.checkpoint = 0;
     r.elapsedMs = 0;
     r.cur = { resets: 0, resetBy: {} };
@@ -356,6 +358,7 @@ export class Room {
     return {
       levelNo: r.levelNo,
       seed: r.seed,
+      nextSeed: r.nextSeed,
       cleared: r.cleared,
       checkpoint: r.checkpoint,
       elapsedMs: r.elapsedMs,

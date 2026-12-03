@@ -1,4 +1,5 @@
-import { buildTerrain, roadIndex, terrainTriangles, toLocal, toWorld } from '../../../shared/level/generate.js';
+import { buildTerrain, roadIndex, toLocal, toWorld } from '../../../shared/level/generate.js';
+import { terrainTiles, zoneMesh, ZONE } from './terrainTiles.js';
 import { apron, roadCollider, roadTop } from './roadGeometry.js';
 
 const GRIP = { gravel: 0.4, ice: 0.04 }; // tyre grip on special surfaces (1 = dirt); ice: almost none, but a stopped truck can still creep off it
@@ -56,8 +57,8 @@ export function createLevelPhysics(R, world, level, opts = {}) {
           }
           const col = world.createCollider(R.ColliderDesc.trimesh(vertices, indices).setFriction(run.surf === 'ice' ? 0.01 : 0.9));
           if (GRIP[run.surf]) grip.set(col.handle, GRIP[run.surf]);
-          // ice, gravel and moguls run on over the ground beside the trail: no edge to drive round them on
-          if (run.surf || run.deck === 'dirt') {
+          // moguls run on over the ground beside the trail (ice and gravel do too: see the terrain zones below)
+          if (run.deck === 'dirt') {
             const a = apron(run.pts, terrain.heightAt);
             const side = world.createCollider(R.ColliderDesc.trimesh(new Float32Array(a.positions), new Uint32Array(a.indices)).setFriction(run.surf === 'ice' ? 0.01 : 0.9));
             if (GRIP[run.surf]) grip.set(side.handle, GRIP[run.surf]);
@@ -70,17 +71,18 @@ export function createLevelPhysics(R, world, level, opts = {}) {
 
 
   // terrain: a triangle mesh with the same split as the drawn ground and heightAt (spec §14)
-  {
-    const { rows, cols, cellSize, minX, minZ, heights } = terrain;
-    const v = new Float32Array(rows * cols * 3);
-    for (let r = 0; r < rows; r++)
-      for (let c = 0; c < cols; c++) {
-        const i = r * cols + c;
-        v[i * 3] = minX + c * cellSize;
-        v[i * 3 + 1] = heights[i];
-        v[i * 3 + 2] = minZ + r * cellSize;
-      }
-    world.createCollider(R.ColliderDesc.trimesh(v, terrainTriangles(terrain)).setFriction(0.7));
+  // in tiles: full detail near the trails, coarser further out. Ground beside an icy or gravel trail is
+  // that surface too, out to APRON past the edge, so there is no grippy strip to drive round it on
+  const tiles = (terrain.tiles ??= terrainTiles(terrain));
+  for (const [zone, friction, g] of [
+    [ZONE.ground, 0.7, 1],
+    [ZONE.gravel, 0.7, GRIP.gravel],
+    [ZONE.ice, 0.01, GRIP.ice],
+  ]) {
+    const m = zoneMesh(terrain, tiles, [zone]);
+    if (!m.indices.length) continue;
+    const col = world.createCollider(R.ColliderDesc.trimesh(m.vertices, m.indices).setFriction(friction));
+    if (g !== 1) grip.set(col.handle, g);
   }
 
   const objects = [];

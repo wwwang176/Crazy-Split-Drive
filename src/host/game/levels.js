@@ -2,10 +2,13 @@ import { generateLevel, toMapData } from '../../../shared/level/generate.js';
 import { createLevelPhysics } from './levelPhysics.js';
 import { createLevelView } from './levelView.js';
 
-/** Build the level for a seed: physics + view behind one interface the host loop uses. */
-export function buildLevelFor(R, world, scene, seed) {
-  const level = generateLevel(seed);
-  const phys = createLevelPhysics(R, world, level);
+/**
+ * Build the level for a seed: physics + view behind one interface the host loop uses. pre: the level and
+ * terrain already generated (by the loader's worker); otherwise they are generated here.
+ */
+export function buildLevelFor(R, world, scene, seed, pre = null) {
+  const level = pre?.level ?? generateLevel(seed);
+  const phys = createLevelPhysics(R, world, level, { terrain: pre?.terrain });
   const view = createLevelView(scene, level, phys);
   return {
     level,

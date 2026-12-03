@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { buildTerrain, roadIndex, terrainTriangles, toWorld } from '../../../shared/level/generate.js';
+import { buildTerrain, roadIndex, toWorld } from '../../../shared/level/generate.js';
+import { terrainTiles, ZONE } from './terrainTiles.js';
 import { createRng } from '../../../shared/rng.js';
 import { APRON, apron, roadSkirt, roadTop } from './roadGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -69,38 +70,42 @@ const gravelTex = () =>
       g.fillRect(Math.random() * s, Math.random() * s, 3, 3);
     }
   });
-const iceTex = () =>
+/** Ice on the ground: pale blue with cloudy patches and fine white cracks; tiles seamlessly. */
+const iceGroundTex = () =>
   canvasTex(
-    'ice',
+    'iceGround',
     (g, s) => {
-      const img = g.createImageData(s, s);
-      for (let y = 0; y < s; y++) {
-        for (let x = 0; x < s; x++) {
-          const u = x / (s - 1);
-          const edge = Math.min(1, Math.min(u, 1 - u) / 0.08);
-          const streak = 0.5 + 0.5 * Math.sin((x * 0.9 + y * 0.35) * 0.18); // frosty streaks
-          const i = (y * s + x) * 4;
-          img.data[i] = 205 + 30 * streak;
-          img.data[i + 1] = 228 + 20 * streak;
-          img.data[i + 2] = 240 + 12 * streak;
-          img.data[i + 3] = 225 * edge;
-        }
+      g.fillStyle = '#cfe6ef';
+      g.fillRect(0, 0, s, s);
+      const wrap = (draw) => {
+        for (const ox of [-s, 0, s]) for (const oy of [-s, 0, s]) draw(ox, oy);
+      };
+      // cloudy patches: frosty white and deeper clear blue
+      for (let k = 0; k < 26; k++) {
+        const [x, y, r] = [Math.random() * s, Math.random() * s, s * (0.06 + Math.random() * 0.16)];
+        const white = k % 3 !== 0;
+        wrap((ox, oy) => {
+          const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+          gr.addColorStop(0, white ? 'rgba(245,251,255,0.55)' : 'rgba(150,196,218,0.45)');
+          gr.addColorStop(1, 'rgba(255,255,255,0)');
+          g.fillStyle = gr;
+          g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
+        });
       }
-      g.putImageData(img, 0, 0);
-      // a few cracks
-      g.strokeStyle = 'rgba(120,160,185,0.8)';
-      g.lineWidth = 1.2;
-      for (let k = 0; k < 7; k++) {
-        let x = s * (0.15 + Math.random() * 0.7);
-        let y = Math.random() * s;
-        g.beginPath();
-        g.moveTo(x, y);
-        for (let j = 0; j < 4; j++) {
-          x += (Math.random() - 0.5) * 22;
-          y += (Math.random() - 0.5) * 22;
-          g.lineTo(x, y);
+      // cracks
+      g.lineWidth = 1.1;
+      for (let k = 0; k < 6; k++) {
+        const pts = [[Math.random() * s, Math.random() * s]];
+        for (let j = 0; j < 5; j++) {
+          const [x, y] = pts[pts.length - 1];
+          pts.push([x + (Math.random() - 0.5) * s * 0.18, y + (Math.random() - 0.5) * s * 0.18]);
         }
-        g.stroke();
+        g.strokeStyle = k % 2 ? 'rgba(255,255,255,0.85)' : 'rgba(120,165,190,0.55)';
+        wrap((ox, oy) => {
+          g.beginPath();
+          pts.forEach(([x, y], j) => (j ? g.lineTo(x + ox, y + oy) : g.moveTo(x + ox, y + oy)));
+          g.stroke();
+        });
       }
     },
     256,
@@ -140,7 +145,6 @@ export function createLevelView(scene, level, phys) {
     return m;
   };
   const t = phys.terrain ?? buildTerrain(level);
-  const iceMat = new THREE.MeshStandardMaterial({ map: iceTex(), roughness: 0.15, metalness: 0.05, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const chunkGeo = new THREE.IcosahedronGeometry(1, 0);
   const chunkMat = new THREE.MeshStandardMaterial({ color: 0xf2fbff, emissive: 0x2a4652, roughness: 0.1, flatShading: true, transparent: true, opacity: 0.85 });
   const deckMat = new THREE.MeshStandardMaterial({ map: planks(), roughness: 1 });
@@ -148,8 +152,6 @@ export function createLevelView(scene, level, phys) {
   const moundMat = new THREE.MeshStandardMaterial({ map: dirt(), roughness: 1, flatShading: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const moundSide = new THREE.MeshStandardMaterial({ color: 0xa8916f, roughness: 1, flatShading: true });
   const moundSideMat = new THREE.MeshStandardMaterial({ map: dirt(), roughness: 1, flatShading: true, side: THREE.DoubleSide });
-  const iceSideMat = iceMat.clone();
-  iceSideMat.side = THREE.DoubleSide;
   // overlapping see-through strips (crossings, around the discs) are drawn in one fixed order,
   // otherwise the order flips with the camera and the overlap flickers
   let order = 10;
@@ -180,15 +182,7 @@ export function createLevelView(scene, level, phys) {
               const k = roadSkirt(part, 0.8);
               add(new THREE.Mesh(geo(k.positions, k.indices), dirtDeck ? moundSide : beamMat), true, true);
             } else if (first.surface === 'ice') {
-              // ice: a glossy frosted sheet laid on the trail, with a few chunks of ice on the shoulders
-              const rb = roadTop(part); // the trail itself; the apron below carries the sheet on past its edges
-              for (let k = 1; k < rb.positions.length; k += 3) rb.positions[k] += 0.05;
-              const mesh = add(new THREE.Mesh(geo(rb.positions, rb.indices, rb.uvs), iceMat), false, true);
-              mesh.renderOrder = order++;
-              // the sheet runs on over the ground beside the trail, as far as the ice under the wheels does
-              const ap = apron(part, t.heightAt, 0.05);
-              const side = add(new THREE.Mesh(geo(ap.positions, ap.indices, ap.uvs), iceSideMat), false, true);
-              side.renderOrder = order++;
+              // ice: the ground itself is drawn as ice (terrain tiles); a few chunks of ice along its outer edge
               part.forEach((p, k) => {
                 if (k % 2) return;
                 const a = part[Math.max(0, k - 1)];
@@ -502,9 +496,9 @@ export function createLevelView(scene, level, phys) {
   }
 
   // ---- terrain + water + trees ----
-  const tg = new THREE.BufferGeometry();
-  const pos = [];
-  const col = [];
+  const N = t.cols * t.rows;
+  const vh = new Float32Array(N); // drawn height of each grid point
+  const col = new Float32Array(N * 3);
   const c = new THREE.Color();
   const grassLo = new THREE.Color(0x93b177);
   const grassHi = new THREE.Color(0x7c9e64);
@@ -538,21 +532,91 @@ export function createLevelView(scene, level, phys) {
       // under a trail the ground is drawn at the road's own height (the collider there is the road)
       const edge = t.trailEdge[i];
       if (edge <= 0.3 && Number.isFinite(t.roadY[i])) h = Math.max(h, t.roadY[i]);
-      pos.push(t.minX + k * t.cellSize, h, t.minZ + r * t.cellSize);
+      vh[i] = h;
       const sx = (H(Math.min(t.cols - 1, k + 1), r) - H(Math.max(0, k - 1), r)) / (2 * t.cellSize);
       const sz = (H(k, Math.min(t.rows - 1, r + 1)) - H(k, Math.max(0, r - 1))) / (2 * t.cellSize);
       const fc = colourAt(h, Math.hypot(sx, sz));
-      // trails and disc clearings are painted: bare dirt (gravel, ice) fading out past the edge
+      // trails and disc clearings are painted: bare dirt (gravel) fading out past the edge
       const paint = 0.92 * (1 - ss(-0.6, t.surface[i] === 1 ? 3.2 : 2.2, edge)); // gravel: as far as its grip runs
-      if (paint > 0) fc.lerp(t.surface[i] === 1 ? gravelCol : dirtCol, paint); // ice is a sheet laid on top (above)
-      col.push(fc.r, fc.g, fc.b);
+      if (paint > 0) fc.lerp(t.surface[i] === 1 ? gravelCol : dirtCol, paint);
+      col.set([fc.r, fc.g, fc.b], i * 3);
     }
   }
-  tg.setIndex(new THREE.BufferAttribute(terrainTriangles(t), 1));
-  tg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  tg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  tg.computeVertexNormals();
-  add(new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })), false, true);
+  // one mesh per tile (the camera only draws the tiles it can see); icy ground is the terrain's own
+  // triangles drawn in ice, so the ice lies exactly on the ground with nothing to flicker against it
+  const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+  const skirtMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
+  const iceGround = new THREE.MeshStandardMaterial({ map: iceGroundTex(), roughness: 0.12, metalness: 0.08, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  // how much ice a grid point shows: solid on an icy trail and out to APRON past its edge, then fading
+  const iceA = (i) => (t.surface[i] === ZONE.ice ? 1 - ss(APRON - 0.7, APRON + 0.3, t.trailEdge[i]) : 0);
+  const tiles = (t.tiles ??= terrainTiles(t));
+  for (const tl of tiles) {
+    const g = new THREE.BufferGeometry();
+    const local = new Map();
+    const P = [];
+    const Nm = [];
+    const C = [];
+    const U = [];
+    const vert = (gi, drop = 0) => {
+      const key = drop ? -gi - 1 : gi;
+      if (local.has(key)) return local.get(key);
+      const c = gi % t.cols;
+      const r = Math.floor(gi / t.cols);
+      const x = t.minX + c * t.cellSize;
+      const z = t.minZ + r * t.cellSize;
+      P.push(x, vh[gi] - drop, z);
+      // normals from the grid (at this tile's step), the same on both sides of a tile edge
+      const s = tl.step;
+      const hx = vh[r * t.cols + Math.min(t.cols - 1, c + s)] - vh[r * t.cols + Math.max(0, c - s)];
+      const hz = vh[Math.min(t.rows - 1, r + s) * t.cols + c] - vh[Math.max(0, r - s) * t.cols + c];
+      const n = new THREE.Vector3(-hx, 2 * s * t.cellSize, -hz).normalize();
+      Nm.push(n.x, n.y, n.z);
+      C.push(col[gi * 3], col[gi * 3 + 1], col[gi * 3 + 2]);
+      U.push(x / 6, z / 6);
+      local.set(key, P.length / 3 - 1);
+      return P.length / 3 - 1;
+    };
+    const ground = [];
+    const ice = [];
+    for (let k = 0; k < tl.zone.length; k++) {
+      const [a, b, c] = [tl.tris[k * 3], tl.tris[k * 3 + 1], tl.tris[k * 3 + 2]];
+      ground.push(vert(a), vert(b), vert(c));
+      if (iceA(a) > 0 || iceA(b) > 0 || iceA(c) > 0) ice.push(local.get(a), local.get(b), local.get(c));
+    }
+    // a skirt hanging from the tile's edge hides any crack against a neighbour drawn at another detail
+    const skirt = [];
+    const ring = [];
+    for (const c of tl.cs) ring.push(tl.r0 * t.cols + c);
+    for (const r of tl.rs.slice(1)) ring.push(r * t.cols + tl.c1);
+    for (const c of [...tl.cs].reverse().slice(1)) ring.push(tl.r1 * t.cols + c);
+    for (const r of [...tl.rs].reverse().slice(1)) ring.push(r * t.cols + tl.c0);
+    for (let k = 0; k < ring.length - 1; k++) {
+      const [a, b] = [ring[k], ring[k + 1]];
+      const [a2, b2] = [vert(a, 2), vert(b, 2)];
+      skirt.push(vert(a), a2, vert(b), vert(b), a2, b2);
+    }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(Nm, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    g.setIndex([...ground, ...skirt]);
+    g.addGroup(0, ground.length, 0);
+    g.addGroup(ground.length, skirt.length, 1);
+    g.computeBoundingSphere();
+    add(new THREE.Mesh(g, [groundMat, skirtMat]), false, true);
+    if (ice.length) {
+      // the ice: the same vertices as the ground under it (so it lies exactly on it), fading out at its
+      // edge by the distance from the trail rather than along the grid's triangles
+      const ig = new THREE.BufferGeometry();
+      for (const k of ['position', 'normal', 'uv']) ig.setAttribute(k, g.getAttribute(k));
+      const A = new Float32Array((P.length / 3) * 4).fill(1);
+      for (const [gi, li] of local) if (gi >= 0) A[li * 4 + 3] = iceA(gi);
+      ig.setAttribute('color', new THREE.BufferAttribute(A, 4));
+      ig.setIndex(ice);
+      ig.computeBoundingSphere();
+      add(new THREE.Mesh(ig, iceGround), false, true).renderOrder = 5;
+    }
+  }
 
   const water = add(
     new THREE.Mesh(

@@ -181,11 +181,12 @@ export function createLevelView(scene, level, phys) {
               add(new THREE.Mesh(geo(k.positions, k.indices), dirtDeck ? moundSide : beamMat), true, true);
             } else if (first.surface === 'ice') {
               // ice: a glossy frosted sheet laid on the trail, with a few chunks of ice on the shoulders
-              const rb = drapedRibbon(part, t, 0.05);
+              const rb = roadTop(part); // the trail itself; the apron below carries the sheet on past its edges
+              for (let k = 1; k < rb.positions.length; k += 3) rb.positions[k] += 0.05;
               const mesh = add(new THREE.Mesh(geo(rb.positions, rb.indices, rb.uvs), iceMat), false, true);
               mesh.renderOrder = order++;
               // the sheet runs on over the ground beside the trail, as far as the ice under the wheels does
-              const ap = apron(part, t.heightAt, 0.07);
+              const ap = apron(part, t.heightAt, 0.05);
               const side = add(new THREE.Mesh(geo(ap.positions, ap.indices, ap.uvs), iceSideMat), false, true);
               side.renderOrder = order++;
               part.forEach((p, k) => {
@@ -194,7 +195,7 @@ export function createLevelView(scene, level, phys) {
                 const b = part[Math.min(part.length - 1, k + 1)];
                 const L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
                 for (const side of [-1, 1]) {
-                  const off = p.w / 2 + APRON + 0.3 + ((k * 7919) % 10) / 10;
+                  const off = p.w / 2 + APRON - 0.7 + ((k * 7919) % 10) / 20; // along the outer edge of the sheet
                   const x = p.x + ((b.z - a.z) / L) * off * side;
                   const z = p.z - ((b.x - a.x) / L) * off * side;
                   const r = 0.25 + ((k * 31 + (side > 0 ? 7 : 0)) % 5) * 0.08;

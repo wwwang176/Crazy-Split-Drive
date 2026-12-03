@@ -87,7 +87,10 @@ export const APRON = 2.6;
  * A surface laid on the ground either side of a trail, from its edge out APRON metres: draped on
  * heightAt (+ lift), plus the trail's mogul bumps when it has them. {positions, uvs, indices}.
  */
-export function apron(seg, heightAt, lift = 0.04, steps = 4) {
+export function apron(seg, heightAt, lift = 0.04) {
+  // flat with the trail for the first 0.4 m (the ground there is drawn at road height), then on the ground
+  const offs = [0, 0.4, 1.1, 1.85, APRON];
+  const steps = offs.length - 1;
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -100,10 +103,10 @@ export function apron(seg, heightAt, lift = 0.04, steps = 4) {
       const [nx, nz] = [(edge[0] - p.x) / (p.w / 2), (edge[2] - p.z) / (p.w / 2)];
       const base = positions.length / 3;
       for (let k = 0; k <= steps; k++) {
-        const o = (APRON * k) / steps;
+        const o = offs[k];
         const x = edge[0] + nx * o;
         const z = edge[2] + nz * o;
-        const y = k === 0 ? edge[1] : heightAt(x, z) + lift + (p.bump ?? 0);
+        const y = k <= 1 ? edge[1] + lift : heightAt(x, z) + lift + (p.bump ?? 0) * (1 - (o / APRON) ** 2); // bumps die away at the outer edge
         positions.push(x, y, z);
         uvs.push(k / steps, dist / 8);
       }

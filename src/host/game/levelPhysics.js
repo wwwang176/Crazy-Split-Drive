@@ -8,6 +8,32 @@ const GRIP = { gravel: 0.4, ice: 0.04 }; // tyre grip on special surfaces (1 = d
  * Returns {plazas, finishIndex, spawn(i), plazaAt(pos), isFallen(pos), gripFor(collider), update(dt, car), objects}
  * objects: [{kind, body, shape:{type:'box'|'ball', hx,hy,hz | r}, def}] for the view to mirror.
  */
+// rope bridge twist between neighbouring planks: spring (N·m/rad), damping, and the most one joint gives
+export const BRIDGE_TWIST = { k: 1e5, c: 1.5e4, max: 0.25, inertia: 1500, settle: 2 };
+
+/** Spring each joint's twist (relative roll about the bridge axis) back toward flat. */
+function bridgeTwist(pairs, dt) {
+  for (const [b1, b2] of pairs) {
+    const q1 = b1.rotation();
+    const q2 = b2.rotation();
+    // b2 relative to b1: r = conj(q1)·q2; twist about the local z (along the bridge)
+    const r = {
+      w: q1.w * q2.w + q1.x * q2.x + q1.y * q2.y + q1.z * q2.z,
+      z: q1.w * q2.z - q1.z * q2.w - q1.x * q2.y + q1.y * q2.x,
+    };
+    const twist = 2 * Math.atan2(r.z, r.w);
+    // the bridge axis in world space: b1's local z
+    const ax = { x: 2 * (q1.x * q1.z + q1.w * q1.y), y: 2 * (q1.y * q1.z - q1.w * q1.x), z: 1 - 2 * (q1.x * q1.x + q1.y * q1.y) };
+    const w1 = b1.angvel();
+    const w2 = b2.angvel();
+    const rel = (w2.x - w1.x) * ax.x + (w2.y - w1.y) * ax.y + (w2.z - w1.z) * ax.z;
+    const tq = (-BRIDGE_TWIST.k * twist - BRIDGE_TWIST.c * rel) * dt;
+    const imp = { x: ax.x * tq, y: ax.y * tq, z: ax.z * tq };
+    if (b2.isDynamic()) b2.applyTorqueImpulse(imp, true);
+    if (b1.isDynamic()) b1.applyTorqueImpulse({ x: -imp.x, y: -imp.y, z: -imp.z }, true);
+  }
+}
+
 export function createLevelPhysics(R, world, level, opts = {}) {
   const grip = new Map(); // collider handle → grip of its surface
   const idx = roadIndex(level);
@@ -151,15 +177,36 @@ export function createLevelPhysics(R, world, level, opts = {}) {
             .setAngularDamping(0.8)
             .setCanSleep(false),
         );
-        world.createCollider(R.ColliderDesc.cuboid(def.w / 2, 0.06, pl / 2 - 0.02).setTranslation(0, -0.06, 0).setDensity(40).setFriction(0.9), body);
+        // mass as a 40 kg/m³ board, but slow to twist (roll inertia raised) so the twist spring can be firm
+        const [hx, hy, hz] = [def.w / 2, 0.06, pl / 2 - 0.02];
+        const m = 40 * 8 * hx * hy * hz;
+        world.createCollider(
+          R.ColliderDesc.cuboid(hx, hy, hz)
+            .setTranslation(0, -hy, 0)
+            .setFriction(0.9)
+            .setMassProperties(m, { x: 0, y: -hy, z: 0 }, { x: (m * (4 * hy * hy + 4 * hz * hz)) / 12, y: BRIDGE_TWIST.inertia, z: BRIDGE_TWIST.inertia }, { x: 0, y: 0, z: 0, w: 1 }),
+          body,
+        );
         planks.push(body);
       }
-      const hinge = (b1, p1, b2, p2) => world.createImpulseJoint(R.JointData.revolute(p1, p2, { x: 1, y: 0, z: 0 }), b1, b2, true);
+      // plank to plank: free to bend up/down (pitch) and to twist along the bridge (roll); the twist is
+      // sprung back to flat by bridgeTwist() each step, so a load off the centre line tips the deck toward
+      // it. No sideways or yaw play. Twist is held at zero while the chain first settles into its sag.
+      const M = R.JointAxesMask;
+      const twisters = [];
+      const pairs = [];
+      const hinge = (b1, p1, b2, p2) => {
+        const j = world.createImpulseJoint(R.JointData.generic(p1, p2, { x: 1, y: 0, z: 0 }, M.LinX | M.LinY | M.LinZ | M.AngY), b1, b2, true);
+        j.rawSet.jointSetLimits(j.handle, R.JointAxis.AngZ, 0, 0);
+        twisters.push(j);
+        pairs.push([b1, b2]);
+        return j;
+      };
       hinge(a0, { x: 0, y: 0, z: 0 }, planks[0], { x: 0, y: 0, z: -pl / 2 });
       for (let k = 0; k + 1 < n; k++) hinge(planks[k], { x: 0, y: 0, z: pl / 2 }, planks[k + 1], { x: 0, y: 0, z: -pl / 2 });
       hinge(planks[n - 1], { x: 0, y: 0, z: pl / 2 }, a1, { x: 0, y: 0, z: 0 });
       for (const body of planks) objects.push({ kind: 'plank', def, body, shape: { type: 'box', hx: def.w / 2, hy: 0.06, hz: pl / 2 - 0.02, oy: -0.06 } });
-      objects.push({ kind: 'ropeBridge', def, body: null, shape: { type: 'none' }, planks, pl });
+      objects.push({ kind: 'ropeBridge', def, body: null, shape: { type: 'none' }, planks, pl, twisters, pairs, free: false });
     } else if (def.kind === 'seesaw') {
       // plain physics (spec §17): a plank on a hinge. It is a little heavier toward the entry end, so it
       // rests with that end down, tips over under the truck's weight, and swings back once the truck is off
@@ -418,6 +465,15 @@ export function qmul(a, b) {
 
 function stepObject(o, t, dt, car, speed, world, truck) {
   const d = o.def;
+  if (o.kind === 'ropeBridge') {
+    // once the chain has settled into its sag, let the planks twist against their springs
+    if (!o.free && t > BRIDGE_TWIST.settle) {
+      o.free = true;
+      for (const j of o.twisters) j.rawSet.jointSetLimits(j.handle, 5, -BRIDGE_TWIST.max, BRIDGE_TWIST.max);
+    }
+    if (o.free) bridgeTwist(o.pairs, dt);
+    return;
+  }
   const h = d.yaw ?? 0;
   const at = (lx, ly, lz) => {
     const w = toWorld(d.x, d.z, h, lx, lz);

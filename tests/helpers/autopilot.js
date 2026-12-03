@@ -38,6 +38,7 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
   const [elevators, gates, sweepers, pendulums, spinners, cannonballs] = ['elevator', 'gate', 'sweeper', 'pendulum', 'spinner', 'cannonball'].map(objs);
   const slaloms = level.objects.filter((o) => o.kind === 'slalom' && ids.includes(o.route));
   const turntables = objs('turntable');
+  const narrows = level.objects.filter((o) => (o.kind === 'ropeBridge' || o.kind === 'rails') && ids.includes(o.route));
   const pieceAt = (route, s) => level.sections.flatMap((x) => x.routes).find((r) => r.id === route)?.segments.flat().find((q) => q.s >= s)?.piece;
   const gaps = level.sections.flatMap((s, k) => s.routes[pick(k, s.routes.length)].breaks.filter((b) => b.kind === 'gap').map((b) => ({ ...b, route: ids[k] })));
   let i = 0;
@@ -88,6 +89,14 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
       if (!onMine(o) || path[j].route !== here.route || path[j].s < d.s - 16 || path[j].s > d.s + 10) continue;
       const lp = toLocal(d.x, d.z, d.yaw, tgt.x, tgt.z);
       tgt = toWorld(d.x, d.z, d.yaw, -d.dir * 4.2, lp.lz); // the side where the arms move with the car
+    }
+    for (const b of narrows) {
+      // a rope bridge tips toward the heavy side and the rails are a wheel wide: line up on the centre
+      // line well before it and hold it to the far end
+      if (b.route !== here.route) continue;
+      const lc = toLocal(b.x, b.z, b.yaw, p.x, p.z);
+      if (lc.lz < -b.len / 2 - 12 || lc.lz > b.len / 2 + 1 || Math.abs(lc.lx) > 6) continue;
+      tgt = toWorld(b.x, b.z, b.yaw, 0, Math.min(lc.lz + 3.5, b.len / 2 + 5));
     }
     for (const m of slaloms) {
       if (m.route !== here.route || path[j].route !== here.route) continue;
@@ -220,7 +229,7 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
     world.step();
     const pos = car.position();
     phys.track(pos, DT, car.yaw(), car.speed());
-    if (trace && Math.round(t * 60) % 30 === 0) trace(`${t.toFixed(1)} i${i}/${path.length} s${sNow.toFixed(0)} ${here.route} pos(${pos.x.toFixed(1)},${pos.y.toFixed(1)},${pos.z.toFixed(1)}) err ${err.toFixed(2)} v ${v.toFixed(1)} tgtV ${target} g${g.gear}`);
+    if (trace && Math.round(t * 60) % 30 === 0) trace(`${t.toFixed(1)} i${i}/${path.length} s${sNow.toFixed(0)} ${here.route} pos(${pos.x.toFixed(1)},${pos.y.toFixed(1)},${pos.z.toFixed(1)}) err ${err.toFixed(2)} v ${v.toFixed(1)} tgtV ${target} g${g.gear} roll ${(Math.asin(Math.max(-1, Math.min(1, 2 * (car.body.rotation().x * car.body.rotation().y + car.body.rotation().w * car.body.rotation().z)))) * 57.3).toFixed(0)}`);
     const at = phys.plazaAt(pos);
     if (at === phys.finishIndex) return { ok: true, t: Math.round(t), resets };
     if (at > checkpoint && at === checkpoint + 1) checkpoint = at;

@@ -131,21 +131,33 @@ export const OBSTACLES = {
   },
 
   steepSlope: {
+    // a short, high hump with a long stretch at one steep grade (spec §23): too high to coast over and too
+    // steep for 2nd gear to hold, so the team has to drop to 1st
     params: (rng, ext) => ({
-      height: ext === 'max' ? 5.5 : ext === 'min' ? 3.5 : rng.range(3.5, 5.5),
-      peak: ext === 'max' ? 0.3 : ext === 'min' ? 0.24 : rng.range(0.24, 0.3),
+      // 45-50%: 2nd gear cannot hold it; 1st climbs it from about 2 m/s at the foot (from a dead stop
+      // the engine is too weak at idle: roll back a little and take a run at it)
+      height: ext === 'max' ? 6.5 : ext === 'min' ? 5.5 : rng.range(5.5, 6.5),
+      grade: ext === 'max' ? 0.5 : ext === 'min' ? 0.45 : rng.range(0.45, 0.5),
     }),
-    build({ height: H, peak }) {
-      const up = (1.5 * H) / peak;
-      const top = 4; // steep slope crest
-      const down = (1.5 * H) / 0.26;
+    build({ height: H, grade: g }) {
+      const ease = 3; // m of rounding at the foot and the crest
+      const up = H / g + ease;
+      const top = 3; // crest
+      const gd = 0.5; // the way down
+      const down = H / gd + ease;
+      // height along a ramp of length L at grade k: eased in over `ease`, straight, eased out over `ease`
+      const ramp = (z, L, k) => {
+        if (z < ease) return (k * z * z) / (2 * ease);
+        if (z > L - ease) return k * (L - ease) - (k * (L - z) * (L - z)) / (2 * ease);
+        return k * (z - ease / 2);
+      };
       return {
         length: up + top + down,
         segments: [
           [
-            ...run(0, up, (t) => ({ y: H * smooth(t), steep: true })).slice(0, -1),
+            ...run(0, up, (t, z) => ({ y: ramp(z, up, g), steep: true })).slice(0, -1),
             ...straight(up, up + top, H).slice(0, -1),
-            ...run(up + top, up + top + down, (t) => ({ y: H * (1 - smooth(t)), steep: true })),
+            ...run(up + top, up + top + down, (t, z) => ({ y: H - ramp(z - up - top, down, gd), steep: true })),
           ],
         ],
         objects: [],
@@ -493,8 +505,9 @@ export const OBSTACLES = {
     }),
     build({ rows, first }) {
       const w = 13;
-      const gap = 20; // m between rows of posts; the way through alternates sides
-      const lead = 12;
+      // short (spec §23): a team that swings too late backs up and tries again
+      const gap = 16; // m between rows of posts; the way through alternates sides
+      const lead = 8;
       const L = lead + (rows - 1) * gap + lead;
       const objects = [];
       for (let k = 0; k < rows; k++) {

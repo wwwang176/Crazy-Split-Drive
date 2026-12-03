@@ -35,7 +35,7 @@ export const LEVEL = {
   between: 40, // meandering trail between two obstacles
   leadOut: 30,
   gradeMax: 0.15,
-  steepMax: 0.32,
+  steepMax: 0.53, // the steep slope obstacle (spec §23: up to 50%, with the generator's 3% margin)
   minRadius: 11, // geometry sanity limit (the truck itself turns on ≈4.6 m)
   minWidth: 3.5,
   maxGap: 10,

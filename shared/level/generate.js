@@ -818,9 +818,9 @@ function gradesOk(seg) {
  * over 100 levels and adjusted twice: placed shares come out within about ±30% of even.
  */
 const DEAL_WEIGHT = {
-  timedGate: 0.41, boost: 0.55, crates: 0.58, pendulum: 0.63, mud: 0.65, spinner: 0.74, narrowBridge: 0.75,
+  timedGate: 0.41, boost: 0.55, crates: 0.58, pendulum: 0.63, mud: 0.85, spinner: 0.74, narrowBridge: 0.95,
   moguls: 0.79, cannons: 0.85, sweeper: 1.07, turntable: 1.9, ferry: 1.39, ice: 1.41, twinRails: 1.42,
-  seesaw: 1.48, piles: 1.51, elevator: 1.59, wind: 1.67, slalom: 1.75, sCurve: 1.87, steepSlope: 2.11,
+  seesaw: 1.48, piles: 1.51, elevator: 1.59, wind: 1.67, slalom: 1.75, sCurve: 1.87, steepSlope: 0.8,
   jump: 2.19,
 };
 const DEAL = OBSTACLE_TYPES.flatMap((t) => Array(Math.max(1, Math.round((DEAL_WEIGHT[t] ?? 1) * 4))).fill(t));

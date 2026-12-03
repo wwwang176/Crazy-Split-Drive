@@ -11,7 +11,9 @@ function slalomX(m, lz) {
   const open = (k) => m.first * (k % 2 ? -1 : 1) * m.amp;
   const ease = (t) => (1 - Math.cos(Math.PI * Math.max(0, Math.min(1, t)))) / 2;
   // line up with each opening well before its row, swing across in the middle of the gap
-  if (lz <= rowZ(0)) return open(0) * ease((lz - 2) / (m.lead - 7));
+  // start drifting toward the first opening before the piece (the trail there is still 8 m wide)
+  if (lz <= 0) return open(0) * 0.6 * ease((lz + 12) / 12);
+  if (lz <= rowZ(0)) return open(0) * (0.6 + 0.4 * ease(lz / (m.lead - 3)));
   const last = m.rows - 1;
   if (lz >= rowZ(last)) return open(last) * (1 - ease((lz - rowZ(last) - 3) / (m.lead - 5)));
   const k = Math.floor((lz - m.lead) / m.gap);
@@ -81,7 +83,9 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
       run += Math.hypot(path[k + 1].x - path[k].x, path[k + 1].z - path[k].z);
       narrowAhead = (path[k + 1].w ?? 8) < 6;
     }
-    const look = arriving ? 3 : narrowAhead ? 4 : 8;
+    // weaving through a slalom: aim close, or it cuts toward the far opening (or the exit) too early
+    const weaving = slaloms.some((m) => m.route === here.route && here.s > m.s - 10 && here.s < m.s + m.lead * 2 + (m.rows - 1) * m.gap);
+    const look = arriving ? 3 : narrowAhead || weaving ? 4 : 8;
     let j = i;
     let acc = 0;
     while (j < path.length - 1 && acc < look) {
@@ -120,7 +124,7 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
     for (const m of slaloms) {
       if (m.route !== here.route || path[j].route !== here.route) continue;
       const end = m.lead * 2 + (m.rows - 1) * m.gap;
-      if (path[j].s < m.s || path[j].s > m.s + end) continue;
+      if (path[j].s < m.s - 12 || path[j].s > m.s + end) continue;
       const lp = toLocal(m.x, m.z, m.yaw, tgt.x, tgt.z);
       tgt = toWorld(m.x, m.z, m.yaw, slalomX(m, lp.lz), lp.lz);
     }
@@ -206,7 +210,8 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
         const phi = d.maxAngle * Math.sin(2 * Math.PI * (tt / d.period + d.phase));
         if (Math.abs(d.arm * Math.sin(phi)) < d.radius + 2.4) clear = false; // truck + stacked boxes are wide and tall
       }
-      if (clear && enter < 2) committed.add(o);
+      // already standing in its swing (a run of pendulums): waiting there is never safe, so go
+      if ((clear && enter < 2) || d.s - d.radius - 3 - sNow < 0) committed.add(o);
       else if (!clear) target = sNow > d.s - 10 ? 0 : 4;
     }
     const v0 = Math.max(0, car.speed());

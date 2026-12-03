@@ -7,6 +7,8 @@ import { LEVEL } from './config.js';
 // objects: moving / special things the host builds (gate, sweeper, ...).
 
 const W = LEVEL.roadW;
+/** Pile trap layout: 5 columns of 1.3 m piles, 0.25 m apart, across the 8 m trail. */
+export const PILE = { cols: 5, pitch: 1.55, half: 0.65 };
 const S = LEVEL.sample;
 export const smooth = (t) => t * t * (3 - 2 * t);
 
@@ -303,6 +305,39 @@ export const OBSTACLES = {
         platform: true,
         envelope: W / 2,
         iconAt: (z1 + z2) / 2,
+      };
+    },
+  },
+
+  piles: {
+    // a field of tight square piles flush with the trail; each one rises on its own rhythm (up to
+    // 0.5–1.2 m, below the truck's height), stays up a while, sinks back. Rising under the truck lifts it;
+    // a raised one ahead blocks it. Every pile keeps its own period.
+    params: (rng, ext) => {
+      const len = ext === 'min' ? 12 : ext === 'max' ? 20 : rng.range(12, 20);
+      const pitch = PILE.pitch;
+      const rows = Math.floor(len / pitch);
+      const cols = PILE.cols;
+      const piles = [];
+      for (let r = 0; r < rows; r++)
+        for (let c = 0; c < cols; c++)
+          piles.push({
+            lx: (c - (cols - 1) / 2) * pitch,
+            lz: (r - (rows - 1) / 2) * pitch,
+            h: rng.range(0.5, 1.2),
+            period: rng.range(6, 9),
+            phase: rng.next(),
+          });
+      return { len: rows * pitch, piles };
+    },
+    build({ len, piles }) {
+      const lead = 4;
+      const L = lead * 2 + len;
+      return {
+        length: L,
+        segments: [straight(0, L)],
+        objects: [{ kind: 'piles', z: L / 2, x: 0, y: 0, len, half: PILE.half, piles }],
+        envelope: W / 2,
       };
     },
   },

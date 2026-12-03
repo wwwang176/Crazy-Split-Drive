@@ -207,6 +207,14 @@ export function createLevelPhysics(R, world, level, opts = {}) {
       hinge(planks[n - 1], { x: 0, y: 0, z: pl / 2 }, a1, { x: 0, y: 0, z: 0 });
       for (const body of planks) objects.push({ kind: 'plank', def, body, shape: { type: 'box', hx: def.w / 2, hy: 0.06, hz: pl / 2 - 0.02, oy: -0.06 } });
       objects.push({ kind: 'ropeBridge', def, body: null, shape: { type: 'none' }, planks, pl, twisters, pairs, free: false });
+    } else if (def.kind === 'piles') {
+      // one kinematic column per pile, 3 m deep so it never shows a gap below; its top is the pile top
+      const bodies = def.piles.map((p) => {
+        const body = kin(def, p.lx, -PILE_DEPTH / 2, p.lz);
+        world.createCollider(R.ColliderDesc.cuboid(def.half, PILE_DEPTH / 2, def.half).setFriction(0.9), body);
+        return body;
+      });
+      objects.push({ kind: 'piles', def, body: null, bodies, shape: { type: 'none' }, lifts: def.piles.map(() => 0) });
     } else if (def.kind === 'seesaw') {
       // plain physics (spec §17): a plank on a hinge. It is a little heavier toward the entry end, so it
       // rests with that end down, tips over under the truck's weight, and swings back once the truck is off
@@ -424,6 +432,23 @@ const GATE_PIN_LIFT = 1.77;
 const LEVEL_W = 8; // trail width
 
 /** Turntable angle at time t (0 = its lane lies along the trail). */
+const PILE_DEPTH = 3;
+/** Pile cycle: rests flush, rises at about 1 m/s, holds, sinks at about 1.2 m/s (seconds, per pile). */
+export const PILE_CYCLE = { rise: 1.0, hold: 0.7, sink: 1.2 };
+/** How high one pile of the trap stands at time t (0 = flush with the trail). */
+export function pileLift(p, t) {
+  const tau = ((((t / p.period + p.phase) % 1) + 1) % 1) * p.period;
+  const tr = p.h / PILE_CYCLE.rise;
+  const th = PILE_CYCLE.hold;
+  const ts = p.h / PILE_CYCLE.sink;
+  const rest = p.period - tr - th - ts;
+  const ease = (x) => x * x * (3 - 2 * x);
+  if (tau < rest) return 0;
+  if (tau < rest + tr) return p.h * ease((tau - rest) / tr);
+  if (tau < rest + tr + th) return p.h;
+  return p.h * (1 - ease((tau - rest - tr - th) / ts));
+}
+
 export function turntableAngle(d, t) {
   return d.dir * 2 * Math.PI * (t / d.period + d.phase);
 }
@@ -465,6 +490,15 @@ export function qmul(a, b) {
 
 function stepObject(o, t, dt, car, speed, world, truck) {
   const d = o.def;
+  if (o.kind === 'piles') {
+    d.piles.forEach((p, i) => {
+      const lift = pileLift(p, t + dt);
+      o.lifts[i] = lift;
+      const w = toWorld(d.x, d.z, d.yaw ?? 0, p.lx, p.lz);
+      o.bodies[i].setNextKinematicTranslation({ x: w.x, y: d.y + lift - PILE_DEPTH / 2, z: w.z });
+    });
+    return;
+  }
   if (o.kind === 'ropeBridge') {
     // once the chain has settled into its sag, let the planks twist against their springs
     if (!o.free && t > BRIDGE_TWIST.settle) {

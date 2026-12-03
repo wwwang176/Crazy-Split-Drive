@@ -1,5 +1,5 @@
 import { createCar, createWorld } from '../../src/host/game/vehicle.js';
-import { cannonballX, createLevelPhysics, spinnerAngle } from '../../src/host/game/levelPhysics.js';
+import { cannonballX, createLevelPhysics, pileLift, spinnerAngle } from '../../src/host/game/levelPhysics.js';
 import { toLocal, toWorld } from '../../shared/level/generate.js';
 
 const DT = 1 / 60;
@@ -38,6 +38,8 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
   const [elevators, gates, sweepers, pendulums, spinners, cannonballs] = ['elevator', 'gate', 'sweeper', 'pendulum', 'spinner', 'cannonball'].map(objs);
   const slaloms = level.objects.filter((o) => o.kind === 'slalom' && ids.includes(o.route));
   const turntables = objs('turntable');
+  const pileFields = objs('piles');
+  const PILE_LANE = 0.775; // between two columns: the truck spans exactly two piles
   const narrows = level.objects.filter((o) => (o.kind === 'ropeBridge' || o.kind === 'rails') && ids.includes(o.route));
   const pieceAt = (route, s) => level.sections.flatMap((x) => x.routes).find((r) => r.id === route)?.segments.flat().find((q) => q.s >= s)?.piece;
   const gaps = level.sections.flatMap((s, k) => s.routes[pick(k, s.routes.length)].breaks.filter((b) => b.kind === 'gap').map((b) => ({ ...b, route: ids[k] })));
@@ -89,6 +91,13 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
       if (!onMine(o) || path[j].route !== here.route || path[j].s < d.s - 16 || path[j].s > d.s + 10) continue;
       const lp = toLocal(d.x, d.z, d.yaw, tgt.x, tgt.z);
       tgt = toWorld(d.x, d.z, d.yaw, -d.dir * 4.2, lp.lz); // the side where the arms move with the car
+    }
+    for (const o of pileFields) {
+      const d = o.def;
+      if (d.route !== here.route) continue;
+      const lc = toLocal(d.x, d.z, d.yaw, p.x, p.z);
+      if (lc.lz < -d.len / 2 - 10 || lc.lz > d.len / 2 + 1 || Math.abs(lc.lx) > 6) continue;
+      tgt = toWorld(d.x, d.z, d.yaw, PILE_LANE, Math.min(lc.lz + 3.5, d.len / 2 + 5));
     }
     for (const b of narrows) {
       // a rope bridge tips toward the heavy side and the rails are a wheel wide: line up on the centre
@@ -201,6 +210,22 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
         const x = cannonballX(d, tt);
         return x !== null && Math.abs(x) < d.radius + 1.6;
       });
+    }
+    for (const o of pileFields) {
+      // creep through; stop short of any pile in the lane ahead that is up, or about to come up
+      const d = o.def;
+      if (!onMine(o)) continue;
+      const lc = toLocal(d.x, d.z, d.yaw, p.x, p.z);
+      if (Math.abs(lc.lx) > 6 || lc.lz < -d.len / 2 - 6 || lc.lz > d.len / 2 + 2.5) continue;
+      target = Math.min(target, 2.5);
+      const nose = lc.lz + 2.3;
+      const now = phys.time();
+      for (const q of d.piles) {
+        if (Math.abs(q.lx - lc.lx) > d.half + 1.05) continue;
+        const gap = q.lz - d.half - nose;
+        if (gap < 0 || gap > 1.0) continue; // only the next row
+        if (pileLift(q, now) > 0.1 || pileLift(q, now + 0.5) > 0.1) target = 0;
+      }
     }
     for (const o of turntables) {
       // a spinning floor: cross it briskly, so it has little time to turn the truck

@@ -19,7 +19,7 @@ export function buildLevelFor(R, world, scene, seed) {
     track: (pos, dt, heading, speed) => phys.track(pos, dt, heading, speed),
     resetPose: (cp) => phys.resetPose(cp),
     syncView: (pose) => view.sync(pose),
-    bodies: () => phys.objects.filter((o) => o.body).map((o) => o.body),
+    bodies: () => phys.objects.flatMap((o) => (o.body ? [o.body] : o.bodies ?? [])),
     mapData: toMapData(level),
     terrain: phys.terrain,
     objects: phys.objects,

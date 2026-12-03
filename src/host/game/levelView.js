@@ -405,6 +405,58 @@ export function createLevelView(scene, level, phys) {
         disc.position.set(p.x, p.y - 0.2, p.z);
         disc.quaternion.set(q.x, q.y, q.z, q.w);
       });
+    } else if (o.kind === 'piles') {
+      // square steel piles: dark sides, a top with a yellow/grey hazard border so the field shows even
+      // when every pile is flush with the trail. One instanced mesh per field.
+      const top = (() => {
+        const c = document.createElement('canvas');
+        c.width = c.height = 64;
+        const g = c.getContext('2d');
+        g.fillStyle = '#8a8780';
+        g.fillRect(0, 0, 64, 64);
+        g.fillStyle = '#d6b44a';
+        for (let k = -64; k < 128; k += 16) {
+          g.beginPath();
+          g.moveTo(k, 0);
+          g.lineTo(k + 8, 0);
+          g.lineTo(k + 8 - 64, 64);
+          g.lineTo(k - 64, 64);
+          g.fill();
+        }
+        g.fillStyle = '#8a8780';
+        g.fillRect(10, 10, 44, 44);
+        g.strokeStyle = '#5f5c56';
+        g.lineWidth = 3;
+        g.strokeRect(1.5, 1.5, 61, 61);
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 });
+      })();
+      const side = new THREE.MeshStandardMaterial({ color: 0x9a958b, roughness: 0.9, flatShading: true });
+      // drawn only as deep as it stands out (plus a little), so it never pokes out of an embankment below
+      const geo = new THREE.BoxGeometry(d.half * 2, 1, d.half * 2);
+      geo.translate(0, -0.5, 0); // origin at the top face; scaled in y to the visible height
+      const mesh = new THREE.InstancedMesh(geo, [side, side, top, side, side, side], o.bodies.length);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      root.add(mesh);
+      const m4 = new THREE.Matrix4();
+      const qt = new THREE.Quaternion();
+      const scale = new THREE.Vector3(1, 1, 1);
+      const v = new THREE.Vector3();
+      const surface = 0.03; // a hair above the painted trail, so flush tops do not flicker
+      specials.push((pose) => {
+        o.bodies.forEach((b, i) => {
+          const { p, q } = pose(b);
+          const top = p.y + 1.5; // the body centre is 1.5 m below its top
+          v.set(p.x, top + surface, p.z);
+          scale.y = Math.max(0, top - d.y) + 0.25;
+          m4.compose(v, qt.set(q.x, q.y, q.z, q.w), scale);
+          mesh.setMatrixAt(i, m4);
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+      });
     } else if (o.kind === 'ropeBridge') {
       // posts at both ends and four ropes: two along the plank edges, two hand ropes above them
       const half = d.w / 2 + 0.15;

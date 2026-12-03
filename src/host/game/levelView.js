@@ -351,9 +351,9 @@ export function createLevelView(scene, level, phys) {
     if (o.kind === 'boost') {
       // a dark pad across the trail with a yellow rim and three chevrons the way it shoves; they glow in a
       // running wave, and flash when the truck sets it off
-      const pad = box(d.w, 0.08, d.len, new THREE.MeshStandardMaterial({ color: 0x3d4248, roughness: 0.9 }), 0, d.y + 0.02, 0);
+      const pad = box(d.drawW, 0.08, d.len, new THREE.MeshStandardMaterial({ color: 0x3d4248, roughness: 0.9 }), 0, d.y + 0.02, 0);
       pad.castShadow = false;
-      for (const sz of [-1, 1]) box(d.w, 0.1, 0.25, new THREE.MeshStandardMaterial({ color: 0xe8b23a, roughness: 0.9 }), 0, d.y + 0.03, (sz * (d.len - 0.25)) / 2).castShadow = false;
+      for (const sz of [-1, 1]) box(d.drawW, 0.1, 0.25, new THREE.MeshStandardMaterial({ color: 0xe8b23a, roughness: 0.9 }), 0, d.y + 0.03, (sz * (d.len - 0.25)) / 2).castShadow = false;
       const shape = new THREE.Shape();
       // a chevron pointing +y: 2.4 m wide, 0.55 m thick
       shape.moveTo(-1.2, -0.5);

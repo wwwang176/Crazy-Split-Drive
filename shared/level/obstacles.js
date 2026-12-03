@@ -425,9 +425,9 @@ export const OBSTACLES = {
       return {
         length: L,
         segments: [straight(0, L)],
-        // the pad runs past the dirt edges: no way round it
-        objects: [{ kind: 'boost', z: L / 2, x: 0, y: 0, w: W + 2, len: BOOST.padLen, angle }],
-        envelope: W / 2 + 1,
+        // it acts 2 m past the dirt edges (no way round it); drawn a little past them
+        objects: [{ kind: 'boost', z: L / 2, x: 0, y: 0, w: W + 4, drawW: W + 1, len: BOOST.padLen, angle }],
+        envelope: W / 2 + 2,
       };
     },
   },

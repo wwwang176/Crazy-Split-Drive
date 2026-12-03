@@ -123,6 +123,14 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
       tgt = toWorld(m.x, m.z, m.yaw, slalomX(m, lp.lz), lp.lz);
     }
     let err = Math.atan2(tgt.x - p.x, tgt.z - p.z) - car.yaw();
+    if (narrowAhead && (here.w ?? 8) < 6 && i + 1 < path.length && path[i + 1].route === here.route) {
+      // on a narrow deck round a bend, also steer back toward the centre line (aiming at a point ahead
+      // alone lets the truck drift wide of a tight curve)
+      const a = path[i];
+      const b = path[i + 1];
+      const lat = toLocal(a.x, a.z, Math.atan2(b.x - a.x, b.z - a.z), p.x, p.z).lx;
+      err -= Math.atan((1.2 * lat) / Math.max(1.5, Math.abs(car.speed())));
+    }
     err = Math.atan2(Math.sin(err), Math.cos(err));
     const c = { left: err > 0.03, right: err < -0.03, throttle: false, brake: false, clutch: false };
     let target = Math.abs(err) > 0.5 || (here.w ?? 8) < 6 ? 5 : sNow < 20 ? 6 : 8;

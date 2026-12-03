@@ -89,9 +89,12 @@ test('staying on another trail for a while makes it the trail driven', () => {
   const { lvl, sec, a, b, s } = findCrossing();
   const tr = createTracker(lvl);
   for (const q of sec.routes[a].segments.flat().filter((q) => q.s > s - 30 && q.s < s)) tr.update(at(q), 0.1);
+  // 20 m of the other trail well clear of the first one (they may cross again somewhere)
+  const A = sec.routes[a].segments.flat();
   const B = sec.routes[b].segments.flat();
-  const mid = B[Math.floor(B.length / 2)];
-  for (const q of B.filter((q) => q.s > mid.s && q.s < mid.s + 20)) tr.update(at(q), 0.1);
+  const clear = (q) => A.every((r) => Math.hypot(r.x - q.x, r.z - q.z) > 10);
+  const from = B.find((p) => p.s > 20 && B.filter((q) => q.s >= p.s && q.s < p.s + 20).every(clear));
+  for (const q of B.filter((q) => q.s >= from.s && q.s < from.s + 20)) tr.update(at(q), 0.1);
   expect(tr.state().route).toBe(`${sec.index}:${b}`);
 });
 

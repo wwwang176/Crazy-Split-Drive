@@ -51,7 +51,8 @@ export const LEVEL = {
   // banks: some stretches run between hillsides instead of on a ridge (spec §12)
   bankShare: 0, // noise threshold: 0 ≈ half the map in bank mode
   bankModeScale: 200, // m, size of ridge / bank regions
-  bankEdge: 2.0, // m past the trail half-width (dirt edge 1.2 m) before a bank starts
+  bankEdge: 0, // m past the trail half-width before a bank starts (spec §24: it rises from the edge)
+  bankRound: 0.8, // m: the foot of a bank curves up from the trail over twice this (no flat, sunken shoulder)
   bankSlope: 2.0, // ≈63°: not climbable even at 45° to it (≈55° along the path); 0.9 head-on is climbable
   bankHeight: 5.5,
   bankCrest: 4,

@@ -687,6 +687,92 @@ export function createLevelView(scene, level, phys) {
   add(leaves, true, false);
   add(trunks, false, false);
 
+  // ---- rocks and grass (spec §24): scenery only, no colliders; one instanced mesh per shape, so the
+  // whole lot costs three draw calls ----
+  const clearAt = (x, z) => {
+    const c = Math.round((x - t.minX) / t.cellSize);
+    const r = Math.round((z - t.minZ) / t.cellSize);
+    return c < 0 || r < 0 || c >= t.cols || r >= t.rows ? Infinity : t.clearance[r * t.cols + c];
+  };
+  const slopeAt = (x, z) => Math.hypot(t.heightAt(x + 1, z) - t.heightAt(x - 1, z), t.heightAt(x, z + 1) - t.heightAt(x, z - 1)) / 2;
+  const scatter = (count, tries, ok) => {
+    const out = [];
+    for (let n = 0; n < tries && out.length < count; n++) {
+      const x = t.minX + rng.next() * t.cols * t.cellSize;
+      const z = t.minZ + rng.next() * t.rows * t.cellSize;
+      const h = t.heightAt(x, z);
+      if (h - level.water < 0.6) continue; // not in or at the water
+      const p = ok(x, z, h, slopeAt(x, z), clearAt(x, z));
+      if (p) out.push({ x, y: h, z, ...p });
+    }
+    return out;
+  };
+  // rocks: lumpy low-poly stones, more of them on steep ground, half sunk into it
+  const lumpy = (geo, seed) => {
+    const g = geo.toNonIndexed();
+    const pos = g.attributes.position;
+    const r2 = createRng(seed);
+    const bump = new Map(); // same corner, same push: the facets stay closed
+    for (let i = 0; i < pos.count; i++) {
+      const key = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
+      if (!bump.has(key)) bump.set(key, 0.75 + r2.next() * 0.5);
+      const k = bump.get(key);
+      pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * k * 0.7, pos.getZ(i) * k);
+    }
+    g.computeVertexNormals();
+    return g;
+  };
+  const rockShapes = [lumpy(new THREE.IcosahedronGeometry(1, 0), 7), lumpy(new THREE.DodecahedronGeometry(1, 0), 11)];
+  const rocks = scatter(900, 14000, (x, z, h, slope, clear) => {
+    if (clear < 4) return null; // never on or right beside a trail (they are not solid)
+    if (slope < 0.35 && rng.next() < 0.6) return null; // mostly on slopes and rough ground
+    const big = rng.next() < 0.12;
+    return { s: big ? 1.2 + rng.next() * 1.4 : 0.25 + rng.next() * 0.7, kind: rng.next() < 0.5 ? 0 : 1 };
+  });
+  const greys = [0xc3bdb1, 0xb2ab9f, 0xa19a8e, 0xd0cbc0].map((g) => new THREE.Color(g));
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
+  const e = new THREE.Euler();
+  const q = new THREE.Quaternion();
+  rockShapes.forEach((geo, kind) => {
+    const list = rocks.filter((r) => r.kind === kind);
+    if (!list.length) return;
+    const mesh = new THREE.InstancedMesh(geo, rockMat, list.length);
+    list.forEach((r, i) => {
+      q.setFromEuler(e.set((i * 0.37) % 0.6, i * 2.1, (i * 0.53) % 0.5));
+      m.compose(new THREE.Vector3(r.x, r.y - r.s * 0.3, r.z), q, new THREE.Vector3(r.s, r.s, r.s));
+      mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, greys[(i * 7) % greys.length]);
+    });
+    add(mesh, true, true);
+  });
+  // grass: tufts of a few crossed blades on the gentler ground, up to about a metre from the trail edge
+  const blade = (a, lean) => {
+    const g = new THREE.BufferGeometry();
+    const w = 0.09;
+    const v = [-w, 0, 0, w, 0, 0, lean, 0.55, 0, w, 0, 0, -w, 0, 0, lean, 0.55, 0]; // both faces, each lit from above
+    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+    g.rotateY(a);
+    return g;
+  };
+  const tuft = mergeGeometries([blade(0, 0.05), blade(1.05, -0.08), blade(2.1, 0.1), blade(0.5, -0.12).translate(0.12, 0, 0.05), blade(2.6, 0.06).translate(-0.1, 0, -0.08)]);
+  // lit like the ground under it (upright blades lit from above came out nearly black)
+  tuft.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(tuft.attributes.position.count * 3).map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
+  const tufts = scatter(14000, 60000, (x, z, h, slope, clear) => {
+    if (clear < 1 || slope > 0.7 || h - level.water > 26) return null;
+    return { s: 0.8 + rng.next() * 0.7 };
+  });
+  const grassMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
+  const grass = new THREE.InstancedMesh(tuft, grassMat, Math.max(1, tufts.length));
+  const blades = [0x8db36a, 0x9cc078, 0x7ea65e, 0xa9c784].map((g) => new THREE.Color(g));
+  tufts.forEach((g, i) => {
+    q.setFromEuler(e.set(0, i * 2.39, 0));
+    m.compose(new THREE.Vector3(g.x, g.y - 0.03, g.z), q, new THREE.Vector3(g.s, g.s * (0.8 + ((i * 13) % 7) * 0.08), g.s));
+    grass.setMatrixAt(i, m);
+    grass.setColorAt(i, blades[(i * 5) % blades.length]);
+  });
+  grass.count = tufts.length;
+  add(grass, false, true);
+
   return {
     sync(pose = (b) => ({ p: b.translation(), q: b.rotation() })) {
       for (const f of specials) f(pose);

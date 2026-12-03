@@ -1055,7 +1055,8 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
         continue;
       }
       h = smin(h, y - L.terrainBelow + sramp(d - 14, 3) * 0.9, 3); // valley beside the ridge
-      cap = Math.min(cap, y - 0.12 + Math.max(0, d - (sg.half + L.bankEdge)) * L.bankCapSlope);
+      // rounded at the foot like the banks, so high ground meets the trail in a curve, not a corner
+      cap = Math.min(cap, y - 0.05 + sramp(d - (sg.half + L.bankEdge + L.bankRound), L.bankRound) * L.bankCapSlope);
       if (!nearest || d < nearest.d) nearest = q;
     }
     // the ridge follows the nearest trail only (a max over all would spill a crest onto a descending trail)
@@ -1083,14 +1084,17 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
       const m = smoothstep((modeNoise(x / L.bankModeScale, z / L.bankModeScale, 2) - L.bankShare) * 25 + 0.5);
       if (m > 0) {
         const { y, d } = nearest;
-        const d0 = nearest.sg.half + L.bankEdge;
+        // the foot of the bank curves up from the trail's edge into the steep wall (spec §24)
+        const d0 = nearest.sg.half + L.bankEdge + L.bankRound;
         const d2 = d0 + L.bankHeight / L.bankSlope + L.bankCrest;
-        const berm = y - 0.12 + smin(sramp(d - d0, 1) * L.bankSlope, L.bankHeight - sramp(d - d2, 2) * 0.7, 2.5);
+        const berm = y - 0.12 + smin(sramp(d - d0, L.bankRound) * L.bankSlope, L.bankHeight - sramp(d - d2, 2) * 0.7, 2.5);
         const bank = smax(pad, smin(smax(nat, berm, 2.5), y - 0.12 + L.bankHeight + sramp(d - d2, 2) * 0.6, 2.5), 1);
         v = ridge + (bank - ridge) * m;
       }
     }
-    v = smin(smin(v, cap, 0.6), cut, 1.5);
+    // the cap only presses down ground that would rise above it: a smooth min would also sink ground lying
+    // just under it, which left a sunken strip along every trail edge (spec §24)
+    v = smin(v - sramp(v - cap, 0.05), cut, 1.5);
     // never carve away the ground right under a normal trail (bridge abutments), but past the end of a
     // trail that stops at a pit the ground drops away at once (a ledge there would catch a bridge's planks)
     if (nearest && pitD >= nearest.d && nearest.d <= nearest.sg.w / 2 + 0.3) v = Math.max(v, emb);

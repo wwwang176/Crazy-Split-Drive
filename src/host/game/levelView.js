@@ -137,7 +137,10 @@ export function createLevelView(scene, level, phys) {
   const t = phys.terrain ?? buildTerrain(level);
   const chunkGeo = new THREE.IcosahedronGeometry(1, 0);
   const chunkMat = new THREE.MeshStandardMaterial({ color: 0xf2fbff, emissive: 0x2a4652, roughness: 0.1, flatShading: true, transparent: true, opacity: 0.85 });
-  const deckMat = new THREE.MeshStandardMaterial({ map: planks(), roughness: 1 });
+  // wooden decks are drawn just in front of the ground where they meet it at the same height (bridge
+  // ends, the narrow bridge's widening ends over solid ground), so the two never flicker
+  const onTop = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 };
+  const deckMat = new THREE.MeshStandardMaterial({ map: planks(), roughness: 1, ...onTop });
   const puddleGeo = new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2);
   const puddleMat = new THREE.MeshStandardMaterial({ color: 0x4f3826, roughness: 0.25, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const beamMat = new THREE.MeshStandardMaterial({ color: 0x8a6c50, roughness: 1 });
@@ -256,15 +259,15 @@ export function createLevelView(scene, level, phys) {
   const mats = {
     gate: new THREE.MeshStandardMaterial({ map: stripes('#c0705a', '#ece5d6'), roughness: 1 }),
     sweeper: new THREE.MeshStandardMaterial({ map: planks() }),
-    elevator: new THREE.MeshStandardMaterial({ map: planks() }),
+    elevator: new THREE.MeshStandardMaterial({ map: planks(), ...onTop }),
     wall: new THREE.MeshStandardMaterial({ color: 0xbdb6aa, roughness: 1, flatShading: true }),
-    seesaw: new THREE.MeshStandardMaterial({ map: planks() }),
+    seesaw: new THREE.MeshStandardMaterial({ map: planks(), ...onTop }),
     pendulum: new THREE.MeshStandardMaterial({ color: 0xa39d94, roughness: 1, flatShading: true }),
     spinner: new THREE.MeshStandardMaterial({ map: stripes('#d3b25c', '#5a5652'), roughness: 1 }),
     post: new THREE.MeshStandardMaterial({ map: stripes('#c96b5f', '#efe9df'), roughness: 1 }),
     cannonball: new THREE.MeshStandardMaterial({ color: 0x4a4744, roughness: 0.8, flatShading: true }),
     crate: new THREE.MeshStandardMaterial({ map: planks(), color: 0xf0dcc0, roughness: 1 }),
-    plank: new THREE.MeshStandardMaterial({ map: planks(), roughness: 1 }),
+    plank: new THREE.MeshStandardMaterial({ map: planks(), roughness: 1, ...onTop }),
   };
   const postMat = new THREE.MeshStandardMaterial({ color: 0x8a6c50, roughness: 1, flatShading: true });
   const specials = []; // per-frame updates for things that are not a single mirrored body
@@ -337,7 +340,7 @@ export function createLevelView(scene, level, phys) {
     const d = o.def;
     const yaw = d.yaw ?? 0;
     const at = (lx, lz) => toWorld(d.x, d.z, yaw, lx, lz);
-    const wood = new THREE.MeshStandardMaterial({ map: planks(), roughness: 1 });
+    const wood = new THREE.MeshStandardMaterial({ map: planks(), roughness: 1, ...onTop });
     const box = (w, h, l, mat, lx, y, lz, rot = yaw) => {
       const m = add(new THREE.Mesh(new THREE.BoxGeometry(w, h, l), mat), true, true);
       const p = at(lx, lz);
@@ -384,7 +387,8 @@ export function createLevelView(scene, level, phys) {
       });
     } else if (o.kind === 'rails') {
       // two planks a wheel wide, on beams and posts down into the pit
-      for (const sx of [-1, 1]) box(d.railW, 0.16, d.len, wood, (sx * d.gauge) / 2, d.y - 0.08, 0);
+      // drawn 0.6 m longer at each end, lying on the trail, so they sit on the ground instead of stopping at its edge
+      for (const sx of [-1, 1]) box(d.railW, 0.16, d.len + 1.2, wood, (sx * d.gauge) / 2, d.y - 0.08, 0);
       for (let z = -d.len / 2 + 1; z <= d.len / 2 - 1 + 1e-6; z += 3) {
         box(d.gauge + d.railW + 0.4, 0.14, 0.3, postMat, 0, d.y - 0.25, z);
         for (const sx of [-1, 1]) box(0.22, 6, 0.22, postMat, sx * (d.gauge / 2 + d.railW / 2 + 0.1), d.y - 3.3, z);
@@ -576,14 +580,20 @@ export function createLevelView(scene, level, phys) {
       let h = H(k, r);
       // under a trail the ground is drawn at the road's own height (the collider there is the road)
       const edge = t.trailEdge[i];
-      if (edge <= 0.3 && Number.isFinite(t.roadY[i])) h = Math.max(h, t.roadY[i]);
+      // ...but not where the ground has dropped away: past the end of a trail that stops at a pit (rails,
+      // rope bridge, seesaw, platforms) or under a bridge deck, a point can be near the trail's end yet
+      // over the pit. Lifting it hung a sheet of ground over the pit, level with (and flickering against)
+      // the planks
+      const below = Number.isFinite(t.roadY[i]) ? t.roadY[i] - h : 0; // how far the ground lies under the road
+      if (edge <= 0.3 && Number.isFinite(t.roadY[i]) && below < 0.5) h = Math.max(h, t.roadY[i]);
       vh[i] = h;
       const sx = (H(Math.min(t.cols - 1, k + 1), r) - H(Math.max(0, k - 1), r)) / (2 * t.cellSize);
       const sz = (H(k, Math.min(t.rows - 1, r + 1)) - H(k, Math.max(0, r - 1))) / (2 * t.cellSize);
       const fc = colourAt(h, Math.hypot(sx, sz));
       // trails and disc clearings are painted: bare dirt (or mud) fading out past the edge
       const mud = t.surface[i] === ZONE.mud;
-      const paint = 0.92 * (1 - ss(-0.6, mud ? 3.2 : 2.2, edge)); // mud: as far as its drag runs
+      // mud: as far as its drag runs; none down a pit wall
+      const paint = 0.92 * (1 - ss(-0.6, mud ? 3.2 : 2.2, edge)) * (1 - ss(0.5, 2, below));
       if (paint > 0) fc.lerp(mud ? mudCol : dirtCol, paint);
       col.set([fc.r, fc.g, fc.b], i * 3);
     }

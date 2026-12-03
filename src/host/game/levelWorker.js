@@ -3,9 +3,9 @@
 import { buildTerrain, generateLevel } from '../../../shared/level/generate.js';
 import { terrainTiles } from './terrainTiles.js';
 
-self.onmessage = ({ data: { seed } }) => {
+self.onmessage = ({ data: { seed, opts } }) => {
   try {
-    const level = generateLevel(seed);
+    const level = generateLevel(seed, opts ?? {});
     const terrain = buildTerrain(level);
     delete terrain.heightAt; // a function: re-attached on the main thread
     terrain.tiles = terrainTiles(terrain);

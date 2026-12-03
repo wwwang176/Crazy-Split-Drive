@@ -56,7 +56,9 @@ const inputs = new InputBoard();
 const gfx = createScene(document.getElementById('scene'));
 const stepper = fixedStepper(1 / 60);
 const interp = createInterpolator();
-const loader = createLevelLoader();
+// debug: ?debug&types=twinRails,seesaw puts just these obstacles on every route
+const DEBUG_TYPES = DEBUG ? new URLSearchParams(location.search).get('types') : null;
+const loader = createLevelLoader(DEBUG_TYPES ? { types: DEBUG_TYPES.split(',') } : {});
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 const movingBodies = () => [game.car.body, ...game.cargo.boxes.map((b) => b.body), ...game.level.bodies()];
 

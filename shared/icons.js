@@ -18,7 +18,7 @@ export const OBSTACLE_ICONS = {
   twinRails: { glyph: '軌', color: '#a07850', name: '雙軌窄板' },
   wind: { glyph: '風', color: '#7aa6b8', name: '側風' },
   turntable: { glyph: '盤', color: '#b0884a', name: '轉盤' },
-  ropeBridge: { glyph: '吊', color: '#8c6a44', name: '吊橋' },
+  ferry: { glyph: '渡', color: '#8c6a44', name: '移動平板' },
   piles: { glyph: '樁', color: '#8f8a80', name: '地樁陷阱' },
   crates: { glyph: '箱', color: '#c8873a', name: '箱子牆' },
   boost: { glyph: '速', color: '#e8a020', name: '加速板' },

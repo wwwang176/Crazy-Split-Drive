@@ -10,8 +10,10 @@ const W = LEVEL.roadW;
 /** Pile trap layout: 9 columns of 1.3 m piles, 0.25 m apart: across the 8 m trail and on past its dirt edges. */
 export const PILE = { cols: 9, pitch: 1.55, half: 0.65 };
 const S = LEVEL.sample;
-/** Boost pad: length along the trail, the shove (m/s) and the most its arrow slants off straight ahead (rad). */
-export const BOOST = { padLen: 4, kick: 7, maxAngle: 0.44, maxSpeed: 18, slideSecs: 1, slideGain: 1.4 };
+/** Boost pad: length along the trail, the shove (m/s) along the trail, and the speed it never pushes past. */
+/** Shuttle deck: width, length along the trail, gap to the trail end when docked, mean speed (m/s), stop at each side (s). */
+export const FERRY = { w: 5.2, deck: 6.5, gap: 0.1, speed: 2.4, dwell: 1 };
+export const BOOST = { padLen: 4, kick: 14, maxSpeed: 24 };
 export const smooth = (t) => t * t * (3 - 2 * t);
 
 /** Sample z0..z1 (inclusive) every ≤ S metres; fn(t, z) → partial point. */
@@ -205,13 +207,14 @@ export const OBSTACLES = {
   },
 
   elevator: {
-    params: (rng, ext) => ({ height: ext === 'max' ? 6 : ext === 'min' ? 4 : rng.range(4, 6) }),
+    params: (rng, ext) => ({ height: ext === 'max' ? 4.5 : ext === 'min' ? 3 : rng.range(3, 4.5) }),
     build({ height: H }) {
-      const lead = 10;
-      const plat = 11;
+      // shortened (spec §23) so it finds room on more straights
+      const lead = 5;
+      const plat = 8;
       const z1 = lead;
       const z2 = lead + plat;
-      const top = 6;
+      const top = 4;
       const down = (1.5 * H) / 0.28;
       return {
         length: z2 + top + down,
@@ -233,13 +236,13 @@ export const OBSTACLES = {
   seesaw: {
     params: () => ({}),
     build() {
-      const lead = 8;
-      const len = 22;
+      const lead = 5; // shortened (spec §23) so it finds room on more straights
+      const len = 14;
       const angle = 0.18;
       const lift = (len / 2) * Math.sin(angle);
       const z1 = lead;
       const z2 = lead + len;
-      const L = z2 + 8;
+      const L = z2 + lead;
       return {
         length: L,
         segments: [straight(0, z1), straight(z2, L)],
@@ -394,10 +397,14 @@ export const OBSTACLES = {
     },
   },
 
-  ropeBridge: {
-    // planks strung on ropes over a pit: it sags and sways under the truck
-    params: (rng, ext) => ({ len: ext === 'min' ? 14 : ext === 'max' ? 22 : rng.range(14, 22) }),
-    build({ len }) {
+  ferry: {
+    // a flat deck shuttling across a pit on its own rhythm, stopping a second at each side (spec §23):
+    // drive on while it waits, stop on it, and drive off when it reaches the far side
+    params: (rng, ext) => ({
+      len: ext === 'min' ? 14 : ext === 'max' ? 24 : rng.range(14, 24),
+      phase: rng.next(),
+    }),
+    build({ len, phase }) {
       const lead = 4;
       const z1 = lead;
       const z2 = lead + len;
@@ -405,7 +412,7 @@ export const OBSTACLES = {
       return {
         length: L,
         segments: [straight(0, z1), straight(z2, L)],
-        objects: [{ kind: 'ropeBridge', z: (z1 + z2) / 2, x: 0, y: 0, len, w: 4.2, planks: Math.round(len / 1.1) }],
+        objects: [{ kind: 'ferry', z: (z1 + z2) / 2, x: 0, y: 0, len, w: FERRY.w, deck: FERRY.deck, travel: (len - FERRY.deck - 2 * FERRY.gap) / FERRY.speed, dwell: FERRY.dwell, phase }],
         platform: true,
         envelope: W / 2 + 0.5,
         iconAt: (z1 + z2) / 2,
@@ -414,19 +421,16 @@ export const OBSTACLES = {
   },
 
   boost: {
-    // a pad across the trail with an arrow on it (spec §22): drive onto it and the truck is shoved the way
-    // the arrow points. Straight ahead it is a burst of speed (brake before what comes next); slanted, it
-    // also throws the truck toward one edge
-    params: (rng, ext) => ({
-      angle: ext === 'min' ? 0 : ext === 'max' ? BOOST.maxAngle : rng.pick([0, 0, BOOST.maxAngle, -BOOST.maxAngle]),
-    }),
-    build({ angle }) {
+    // a pad across the trail with arrows along it (spec §22, §23): drive onto it and the truck is shoved
+    // ahead, a burst of speed to brake off before what comes next
+    params: () => ({}),
+    build() {
       const L = 10;
       return {
         length: L,
         segments: [straight(0, L)],
         // it acts 2 m past the dirt edges (no way round it); drawn a little past them
-        objects: [{ kind: 'boost', z: L / 2, x: 0, y: 0, w: W + 4, drawW: W + 1, len: BOOST.padLen, angle }],
+        objects: [{ kind: 'boost', z: L / 2, x: 0, y: 0, w: W + 4, drawW: W + 1, len: BOOST.padLen }],
         envelope: W / 2 + 2,
       };
     },

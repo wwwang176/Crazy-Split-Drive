@@ -1,5 +1,6 @@
 import { createCar, createWorld } from '../../src/host/game/vehicle.js';
-import { cannonballX, createLevelPhysics, pileLift, spinnerAngle } from '../../src/host/game/levelPhysics.js';
+import { cannonballX, createLevelPhysics, ferryLz, pileLift, spinnerAngle } from '../../src/host/game/levelPhysics.js';
+import { FERRY } from '../../shared/level/obstacles.js';
 import { toLocal, toWorld } from '../../shared/level/generate.js';
 
 const DT = 1 / 60;
@@ -42,7 +43,8 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
   const turntables = objs('turntable');
   const pileFields = objs('piles');
   const PILE_LANE = 0.775; // between two columns: the truck spans exactly two piles
-  const narrows = level.objects.filter((o) => (o.kind === 'ropeBridge' || o.kind === 'rails') && ids.includes(o.route));
+  const narrows = level.objects.filter((o) => (o.kind === 'ferry' || o.kind === 'rails') && ids.includes(o.route));
+  const ferries = objs('ferry');
   const pieceAt = (route, s) => level.sections.flatMap((x) => x.routes).find((r) => r.id === route)?.segments.flat().find((q) => q.s >= s)?.piece;
   const gaps = level.sections.flatMap((s, k) => s.routes[pick(k, s.routes.length)].breaks.filter((b) => b.kind === 'gap').map((b) => ({ ...b, route: ids[k] })));
   let i = 0;
@@ -153,6 +155,31 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
       const d = e.def;
       if (onMine(e) && sNow > d.s - d.len / 2 - 15 && sNow < d.s + d.len / 2 && e.state !== 'up') target = sNow > d.s - 2 ? 0 : 3;
     }
+    let vBase = 0; // the speed of the floor under the truck (a moving ferry deck): speeds are kept relative to it
+    for (const f of ferries) {
+      // wait at the edge; start rolling as the deck comes in (it only waits a second), stop in its middle,
+      // and start rolling off as it comes in at the far side
+      const d = f.def;
+      if (!onMine(f)) continue;
+      const lc = toLocal(d.x, d.z, d.yaw, p.x, p.z);
+      if (lc.lz < -d.len / 2 - 14 || lc.lz > d.len / 2 + 1 || Math.abs(lc.lx) > 6) continue;
+      const near = -d.len / 2 + FERRY.gap + d.deck / 2;
+      const far = d.len / 2 - FERRY.gap - d.deck / 2;
+      const now = phys.time();
+      const at = (end, dt) => Math.abs(ferryLz(d, now + dt) - end) < 0.05;
+      const onDeck = Math.abs(lc.lz - f.lz) < d.deck / 2 + 0.2 && p.y > d.y - 0.5;
+      if (onDeck && lc.lz > -d.len / 2 + 0.5) {
+        committed.delete(f);
+        vBase = (ferryLz(d, now + 0.05) - ferryLz(d, now)) / 0.05;
+        if (at(far, 1.0) || (at(far, 0) && f.lz > far - 0.05)) target = 3;
+        else target = lc.lz < f.lz - 0.3 ? 1.2 : 0;
+      } else if (lc.lz < -d.len / 2 + 0.5) {
+        const nose = -d.len / 2 - (lc.lz + 2.1); // m from the bumper to the pit edge
+        if (!committed.has(f) && at(near, 0.8) && at(near, 1.6)) committed.add(f);
+        if (committed.has(f)) target = 3;
+        else target = nose > 1.2 ? Math.min(target, nose > 6 ? 3 : 1.2) : 0;
+      }
+    }
     for (const g of gates) {
       const d = g.def;
       if (!onMine(g) || sNow < d.s - 14 || sNow > d.s - 3 || committed.has(g)) continue;
@@ -250,13 +277,13 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
     const piece = pieceAt(here.route, sNow + 6);
     if (piece === 'moguls' || pieceAt(here.route, sNow) === 'moguls') target = Math.min(target, 5);
     if (piece === 'ice' || pieceAt(here.route, sNow) === 'ice') target = Math.min(target, 4);
-    // creep onto a swaying rope bridge or the twin planks, and stay slow until off them
-    const careful = (k) => k === 'ropeBridge' || k === 'twinRails';
+    // creep onto the twin planks, and stay slow until off them
+    const careful = (k) => k === 'twinRails';
     if (careful(piece) || careful(pieceAt(here.route, sNow)) || careful(pieceAt(here.route, sNow + 12))) target = Math.min(target, 3);
     if (piece === 'crates' || pieceAt(here.route, sNow) === 'crates') target = Math.max(target, 10);
     if (piece === 'slalom' || pieceAt(here.route, sNow) === 'slalom') target = Math.min(target, 4.5);
     if (arriving) target = Math.min(target, 3.5);
-    const v = car.speed();
+    const v = car.speed() - vBase;
     if (v < target - 0.5) c.throttle = true;
     if (v > target + 1.5 || (target === 0 && v > 0.3)) c.brake = true;
     const g = car.dt;

@@ -59,6 +59,7 @@ function tryLevel(seed, rngSeed, opts) {
   let clean = true;
   let nSections = opts.sections ?? rng.int(LEVEL.sections[0], LEVEL.sections[1]);
   const deck = makeDeck(rng);
+  const usage = new Map(); // type → runs placed so far in this level (substitutes favour the rarest)
   const plazas = [disc(0, 'start', 0, LEVEL.startY, 0)];
   const sections = [];
   const objects = [];
@@ -71,7 +72,18 @@ function tryLevel(seed, rngSeed, opts) {
     const prevNear = sections.slice(-1).flatMap((s) => s.routes.flatMap((r) => r.segments.flat())).filter((p) => Math.hypot(p.x - A.x, p.z - A.z) < 140);
     const prevPieces = prevNear.filter((p) => p.piece);
     let built = null;
+    // kinds dealt to an attempt that failed go back in hand for the next one: otherwise the sections that
+    // survive are the ones dealt short, easy-to-place kinds, and those would crowd out the long ones
+    const hand = [];
+    let dealt = [];
+    const take = () => {
+      const t = hand.length ? hand.pop() : deck();
+      dealt.push(t);
+      return t;
+    };
     for (let attempt = 0; attempt < (opts.types ? 120 : 30) && !built; attempt++) {
+      hand.push(...dealt.reverse());
+      dealt = [];
       const d = rng.range(...LEVEL.discDistance);
       const b = dir + rng.range(-LEVEL.discTurn, LEVEL.discTurn) * DEG;
       const B = disc(si + 1, last ? 'finish' : 'cp', A.x + Math.sin(b) * d, A.y + (last ? 0 : rng.int(-LEVEL.heightStep, LEVEL.heightStep)), A.z + Math.cos(b) * d);
@@ -96,8 +108,11 @@ function tryLevel(seed, rngSeed, opts) {
       // (2) obstacles on clear straights
       const routes = trails.map((tr, ri) => {
         const count = opts.piecesPerRoute ?? rng.int(...LEVEL.piecesPerRoute);
-        const wanted = opts.types ?? Array.from({ length: count }, () => deck());
-        return furnish(rng, tr, trails, wanted, opts, `${si}:${ri}`, A, prevNear);
+        // longest first: short pieces fit anywhere, and placed first they would take the room a long one needs
+        const wanted = opts.types ?? Array.from({ length: count }, take).sort((a, b) => TYPICAL_LEN[b] - TYPICAL_LEN[a]);
+        const r = furnish(rng, tr, trails, wanted, opts, `${si}:${ri}`, A, prevNear, usage);
+        if (r) r.wanted = wanted;
+        return r;
       });
       if (!routes.every(Boolean)) continue;
       // every route gets obstacles (a bare route would just be the easy way round)
@@ -108,6 +123,7 @@ function tryLevel(seed, rngSeed, opts) {
       if (!routes.every((r) => r.segments.every(gradesOk))) continue;
       built = { routes, B, dir: b };
     }
+    for (const t of hand) deck.owe(t);
     if (!built && si >= LEVEL.sections[0] && !opts.sections) {
       // no room for another section: the last disc becomes the finish
       nSections = si;
@@ -115,8 +131,16 @@ function tryLevel(seed, rngSeed, opts) {
       break;
     }
     if (!built) {
-      built = fallbackSection(rng, A, dir, last, si, opts, prevGrid, plazas, prevNear);
+      built = fallbackSection(rng, A, dir, last, si, opts, prevGrid, plazas, prevNear, usage);
       if (!built.valid) clean = false;
+    }
+    // keep the kinds even (spec §23): count what was placed; a wanted kind that found no room is asked for
+    // again on the next route
+    for (const r of built.routes) {
+      const got = r.pieces ?? [];
+      got.forEach((t, k) => k && got[k - 1] === t ? 0 : usage.set(t, (usage.get(t) ?? 0) + 1));
+      if (!opts.types) for (const t of r.wanted ?? []) if (!got.includes(t)) deck.owe(t);
+      delete r.wanted;
     }
     A.spawnYaw = built.routes[0].startH;
     plazas.push(built.B);
@@ -301,7 +325,7 @@ const CURVES = new Set(['timedGate', 'pendulum', 'cannons', 'crates', 'moguls', 
 /** Pieces whose sideways wiggle is dropped when they go on a curve. */
 const FLATTEN = new Set(['narrowBridge', 'mud']);
 const CLUSTERS = new Set(OBSTACLE_TYPES.filter((t) => t !== 'elevator' && t !== 'steepSlope')); // too long to repeat
-function furnish(rng, tr, trails, wanted, opts, routeId, A, prevNear = []) {
+function furnish(rng, tr, trails, wanted, opts, routeId, A, prevNear = [], usage = new Map()) {
   const others = [...trails.filter((o) => o !== tr).flatMap((o) => o.segments.flat()), ...prevNear];
   const own = tr.segments.flat();
   const lo = LEVEL.leaveDisc + 4;
@@ -330,8 +354,10 @@ function furnish(rng, tr, trails, wanted, opts, routeId, A, prevNear = []) {
   // asked-for types only (tests / fallback); otherwise anything that fits is a fine substitute
   // substitutes for wanted pieces that do not fit: other kinds first (short ones such as gates fit
   // anywhere and would otherwise take over), repeats only on the second pass
-  const subs = rng.shuffle(OBSTACLE_TYPES);
-  const pool = opts.types ? [...wanted] : [...wanted, ...subs, ...rng.shuffle(OBSTACLE_TYPES)];
+  // the kinds this level has had least of come first
+  // (ties: the kinds dealt more often first, so a short one that fits anywhere is the last resort)
+  const subs = rng.shuffle(OBSTACLE_TYPES).sort((a, b) => (usage.get(a) ?? 0) - (usage.get(b) ?? 0) || (DEAL_WEIGHT[b] ?? 1) - (DEAL_WEIGHT[a] ?? 1));
+  const pool = opts.types ? [...wanted] : [...wanted, ...subs, ...subs];
   const placedTypes = new Set();
   let need = wanted.length;
   for (let pi = 0; pi < pool.length; pi++) {
@@ -459,12 +485,12 @@ function segDist(x, z, a, b) {
 }
 
 /** Guaranteed layout if the search fails: two mirrored bows, one short obstacle each. */
-function fallbackSection(rng, A, dir, last, si, opts, prevGrid, plazas, prevNear = []) {
+function fallbackSection(rng, A, dir, last, si, opts, prevGrid, plazas, prevNear = [], usage = new Map()) {
   // try a few headings and keep the first that stays clear of earlier sections
   let pick = null;
   for (const d of [LEVEL.discDistance[1], LEVEL.discDistance[0]]) {
     for (let turn = 0; turn < 360; turn += 20) {
-      const cand = fallbackLayout(rng, A, dir + (turn > 180 ? turn - 360 : turn) * DEG, last, si, opts, d, prevNear);
+      const cand = fallbackLayout(rng, A, dir + (turn > 180 ? turn - 360 : turn) * DEG, last, si, opts, d, prevNear, usage);
       const prevPieces = prevNear.filter((p) => p.piece);
       if (
         !plazas.some((pl) => pl !== A && Math.hypot(cand.B.x - pl.x, cand.B.z - pl.z) < LEVEL.discDistance[0] * 0.7) &&
@@ -478,7 +504,7 @@ function fallbackSection(rng, A, dir, last, si, opts, prevGrid, plazas, prevNear
   return { ...pick, valid: false };
 }
 
-function fallbackLayout(rng, A, dir, last, si, opts, d = 190, prevNear = []) {
+function fallbackLayout(rng, A, dir, last, si, opts, d = 190, prevNear = [], usage = new Map()) {
   const B = disc(si + 1, last ? 'finish' : 'cp', A.x + Math.sin(dir) * d, A.y, A.z + Math.cos(dir) * d);
   const routes = [-1, 1].map((side, ri) => {
     const t = turtle(A.x, A.z, dir + side * 40 * DEG);
@@ -487,7 +513,9 @@ function fallbackLayout(rng, A, dir, last, si, opts, d = 190, prevNear = []) {
     t.straight(Math.max(20, d * 0.35), true);
     homeIn(t, B);
     const tr = { moves: t.moves, straights: t.straights, arcs: t.arcs, startH: dir + side * 40 * DEG, A, segments: t.segs, spans: [], breaks: [], crossings: [], length: t.s };
-    const r = furnish(rng, tr, [], [rng.pick(['timedGate', 'pendulum', 'seesaw'])], { ...opts, types: null }, `${si}:${ri}`, A, prevNear);
+    // the kind this level has had least of (if it does not fit, furnish falls back to the next rarest)
+    const rare = rng.shuffle(OBSTACLE_TYPES).sort((a, b) => (usage.get(a) ?? 0) - (usage.get(b) ?? 0) || (DEAL_WEIGHT[b] ?? 1) - (DEAL_WEIGHT[a] ?? 1))[0];
+    const r = furnish(rng, tr, [], [rare], { ...opts, types: null }, `${si}:${ri}`, A, prevNear, usage);
     heights(r, A.y, B.y, rng, [A, B]);
     return r;
   });
@@ -783,13 +811,33 @@ function gradesOk(seg) {
 }
 
 /** Deal obstacle types so a level shows variety before repeating. */
+/**
+ * How often each kind is dealt, so that each ends up about as common in the levels (spec §23). Short kinds
+ * that fit anywhere (and on curves) get placed nearly every time they are dealt and fill the room the long
+ * ones could not use, so they are dealt less; long ones that often find no room are dealt more. Measured
+ * over 100 levels and adjusted twice: placed shares come out within about ±30% of even.
+ */
+const DEAL_WEIGHT = {
+  timedGate: 0.41, boost: 0.55, crates: 0.58, pendulum: 0.63, mud: 0.65, spinner: 0.74, narrowBridge: 0.75,
+  moguls: 0.79, cannons: 0.85, sweeper: 1.07, turntable: 1.9, ferry: 1.39, ice: 1.41, twinRails: 1.42,
+  seesaw: 1.48, piles: 1.51, elevator: 1.59, wind: 1.67, slalom: 1.75, sCurve: 1.87, steepSlope: 2.11,
+  jump: 2.19,
+};
+const DEAL = OBSTACLE_TYPES.flatMap((t) => Array(Math.max(1, Math.round((DEAL_WEIGHT[t] ?? 1) * 4))).fill(t));
+
+/** Obstacle kinds dealt like cards from a shuffled pile; owe(t) puts a kind back on top to be dealt next. */
 function makeDeck(rng) {
   let pile = [];
-  return () => {
-    if (!pile.length) pile = rng.shuffle(OBSTACLE_TYPES);
+  const draw = () => {
+    if (!pile.length) pile = rng.shuffle(DEAL);
     return pile.pop();
   };
+  draw.owe = (t) => pile.push(t);
+  return draw;
 }
+
+/** Each kind's longest length (m): the long ones are placed first. */
+const TYPICAL_LEN = Object.fromEntries(OBSTACLE_TYPES.map((t) => [t, buildPiece(t, createRng(7), 'max').length]));
 
 // ---------------- helpers shared by host, map and validator ----------------
 

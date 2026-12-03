@@ -1,7 +1,7 @@
 import { buildTerrain, roadIndex, toLocal, toWorld } from '../../../shared/level/generate.js';
 import { terrainTiles, zoneMesh, ZONE } from './terrainTiles.js';
 import { apron, roadCollider, roadTop } from './roadGeometry.js';
-import { BOOST } from '../../../shared/level/obstacles.js';
+import { BOOST, FERRY } from '../../../shared/level/obstacles.js';
 
 const GRIP = { ice: 0.04 }; // tyre grip on special surfaces (1 = dirt); ice: almost none, but a stopped truck can still creep off it
 const DRAG = { mud: 1 }; // mud drags at the wheels (vehicle.js: TUNING.mudBase / mudPerMs)
@@ -11,22 +11,6 @@ const DRAG = { mud: 1 }; // mud drags at the wheels (vehicle.js: TUNING.mudBase 
  * Returns {plazas, finishIndex, spawn(i), plazaAt(pos), isFallen(pos), gripFor(collider), update(dt, car), objects}
  * objects: [{kind, body, shape:{type:'box'|'ball', hx,hy,hz | r}, def}] for the view to mirror.
  */
-// rope bridge (spec §22): the planks are moved by a small sway model rather than hung on a chain of joints
-// (a joint chain of 20 kg planks under a 1 t truck shuddered). A dip under the truck and a roll toward the
-// side it drives on, each a damped spring, so the deck sinks, rocks and settles at about 1 Hz.
-export const BRIDGE = {
-  sag: 0.035, // resting sag, × span
-  dip: 0.55, // m the deck sinks under the truck
-  dipHz: 1.1,
-  dipDamp: 0.25,
-  roll: 0.12, // rad of roll per m the truck is off the centre line
-  rollMax: 0.25,
-  rollHz: 0.8,
-  rollDamp: 0.3,
-  idleRoll: 0.018, // a gentle rock even when empty
-  idleHz: 0.35,
-};
-
 export function createLevelPhysics(R, world, level, opts = {}) {
   const grip = new Map(); // collider handle → grip of its surface
   const drag = new Map(); // collider handle → mud drag
@@ -149,26 +133,17 @@ export function createLevelPhysics(R, world, level, opts = {}) {
     } else if (def.kind === 'fan') {
       objects.push({ kind: 'fan', def, body: null, shape: { type: 'none' }, gust: 0 });
     } else if (def.kind === 'boost') {
-      objects.push({ kind: 'boost', def, body: null, shape: { type: 'none' }, inside: false, slide: null, fired: -1 });
+      objects.push({ kind: 'boost', def, body: null, shape: { type: 'none' }, inside: false, fired: -1 });
     } else if (def.kind === 'turntable') {
       const body = kin(def, 0, 0, 0);
       // a spinning floor: whatever is on it turns with it (no walls: lanes that jam a truck are no fun)
       world.createCollider(R.ColliderDesc.cylinder(0.2, def.radius).setTranslation(0, -0.2, 0).setFriction(0.9), body);
       objects.push({ kind: 'turntable', def, body, shape: { type: 'none' } });
-    } else if (def.kind === 'ropeBridge') {
-      // planks edge to edge over the pit, driven along a sagging, swaying curve (stepped in stepObject)
-      const n = def.planks;
-      const pl = def.len / n;
-      const planks = [];
-      for (let k = 0; k < n; k++) {
-        const body = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
-        world.createCollider(R.ColliderDesc.cuboid(def.w / 2, 0.06, pl / 2 - 0.02).setTranslation(0, -0.06, 0).setFriction(0.9), body);
-        planks.push(body);
-      }
-      const o = { kind: 'ropeBridge', def, body: null, shape: { type: 'none' }, planks, pl, dip: 0, dipV: 0, at: 0.5, roll: 0, rollV: 0 };
-      placePlanks(o, 0, true);
-      for (const body of planks) objects.push({ kind: 'plank', def, body, shape: { type: 'box', hx: def.w / 2, hy: 0.06, hz: pl / 2 - 0.02, oy: -0.06 } });
-      objects.push(o);
+    } else if (def.kind === 'ferry') {
+      // a deck shuttling across the pit (spec §23); whatever rides on it is carried along in stepObject
+      const body = kin(def, 0, -0.25, ferryLz(def, 0));
+      world.createCollider(R.ColliderDesc.cuboid(def.w / 2, 0.25, def.deck / 2).setFriction(0.9), body);
+      objects.push({ kind: 'ferry', def, body, shape: { type: 'box', hx: def.w / 2, hy: 0.25, hz: def.deck / 2 }, lz: ferryLz(def, 0) });
     } else if (def.kind === 'piles') {
       // one kinematic column per pile, 3 m deep so it never shows a gap below; its top is the pile top
       const bodies = def.piles.map((p) => {
@@ -388,33 +363,20 @@ function splitBySurface(seg) {
   return runs;
 }
 
-/** Put each rope-bridge plank on the deck curve: resting sag, the dip under the load, the roll. */
-function placePlanks(o, dt, now) {
-  const d = o.def;
-  const h = d.yaw ?? 0;
-  const n = o.planks.length;
-  const sag = d.len * BRIDGE.sag;
-  // a load on a rope makes a V with its point under the load; rounded off with the resting curve
-  const shape = (f) => 0.6 * Math.min(f / o.at, (1 - f) / (1 - o.at)) + 0.4 * 4 * f * (1 - f);
-  const yAt = (f) => d.y - sag * 4 * f * (1 - f) - o.dip * shape(f);
-  for (let k = 0; k < n; k++) {
-    const f0 = k / n;
-    const f1 = (k + 1) / n;
-    const fm = (k + 0.5) / n;
-    const lz = -d.len / 2 + fm * d.len;
-    const slope = (yAt(f1) - yAt(f0)) / (d.len / n);
-    const w = toWorld(d.x, d.z, h, 0, lz);
-    const pos = { x: w.x, y: (yAt(f0) + yAt(f1)) / 2, z: w.z };
-    const rot = qmul(qmul(yawQ(h), rotX(-Math.atan(slope))), rotZ(o.roll * Math.sin(Math.PI * fm)));
-    const b = o.planks[k];
-    if (now) {
-      b.setTranslation(pos, true);
-      b.setRotation(rot, true);
-    } else {
-      b.setNextKinematicTranslation(pos);
-      b.setNextKinematicRotation(rot);
-    }
-  }
+/**
+ * Where the ferry deck's centre is along the pit (piece-local z) at time t: it waits `dwell` s at the near
+ * side, travels across (eased), waits at the far side, travels back.
+ */
+export function ferryLz(d, t) {
+  const near = -d.len / 2 + FERRY.gap + d.deck / 2;
+  const far = d.len / 2 - FERRY.gap - d.deck / 2;
+  const cycle = 2 * (d.dwell + d.travel);
+  const u = ((((t / cycle + d.phase) % 1) + 1) % 1) * cycle;
+  const ease = (x) => x * x * (3 - 2 * x);
+  if (u < d.dwell) return near;
+  if (u < d.dwell + d.travel) return near + (far - near) * ease((u - d.dwell) / d.travel);
+  if (u < 2 * d.dwell + d.travel) return far;
+  return far - (far - near) * ease((u - 2 * d.dwell - d.travel) / d.travel);
 }
 
 // the bar's underside rests this high above the trail when it pins a truck: the cab top stands
@@ -491,29 +453,14 @@ function stepObject(o, t, dt, car, speed, world, truck) {
     });
     return;
   }
-  if (o.kind === 'ropeBridge') {
-    // how much of the truck is on the deck, where along it, and how far off its centre line
-    let load = 0;
-    let off = 0;
-    if (car) {
-      const lc = toLocal(d.x, d.z, d.yaw ?? 0, car.x, car.z);
-      if (Math.abs(lc.lx) < d.w / 2 + 0.8 && Math.abs(lc.lz) < d.len / 2 + 2.2 && Math.abs(car.y - d.y) < 2.5) {
-        load = Math.max(0, Math.min(1, (d.len / 2 + 2.2 - Math.abs(lc.lz)) / 4.4)); // eases in as it drives on
-        o.at = Math.max(0.08, Math.min(0.92, (lc.lz + d.len / 2) / d.len));
-        off = lc.lx;
-      }
-    }
-    const spring = (x, v, target, hz, zeta) => {
-      const w = 2 * Math.PI * hz;
-      const a = w * w * (target - x) - 2 * zeta * w * v;
-      const v2 = v + a * dt;
-      return [x + v2 * dt, v2];
-    };
-    [o.dip, o.dipV] = spring(o.dip, o.dipV, BRIDGE.dip * load, BRIDGE.dipHz, BRIDGE.dipDamp);
-    // a load on the +x side presses that side down (negative roll about the bridge axis)
-    const rollTo = -Math.max(-BRIDGE.rollMax, Math.min(BRIDGE.rollMax, off * BRIDGE.roll)) * load + BRIDGE.idleRoll * Math.sin(2 * Math.PI * BRIDGE.idleHz * t);
-    [o.roll, o.rollV] = spring(o.roll, o.rollV, rollTo, BRIDGE.rollHz, BRIDGE.rollDamp);
-    placePlanks(o, dt, false);
+  if (o.kind === 'ferry') {
+    const lz = ferryLz(d, t + dt);
+    const move = lz - o.lz;
+    const h = d.yaw ?? 0;
+    const w = toWorld(d.x, d.z, h, 0, lz);
+    o.body.setNextKinematicTranslation({ x: w.x, y: d.y - 0.25, z: w.z });
+    void move; // the truck rides it by tyre friction (its wheels see the deck's velocity), loose things by contact
+    o.lz = lz;
     return;
   }
   const h = d.yaw ?? 0;
@@ -592,39 +539,22 @@ function stepObject(o, t, dt, car, speed, world, truck) {
       b.setTranslation({ x: p.x + dir.x, y: p.y, z: p.z + dir.z }, true);
     });
   } else if (o.kind === 'boost') {
-    // driving onto the pad shoves the truck (and its load) the way the arrow points, once per pass
+    // driving onto the pad shoves the truck (and its load) along the trail, once per pass
     const on = !!(loc && truck && Math.abs(loc.lx) < d.w / 2 && Math.abs(loc.lz) < d.len / 2 + 0.3 && car.y > d.y - 0.5 && car.y < d.y + 2.5);
     if (on && !o.inside) {
       o.fired = t;
-      const ahead = { x: Math.sin(h), z: Math.cos(h) }; // along the trail
-      const kick = BOOST.kick * Math.cos(d.angle);
-      const near = [];
+      const ahead = { x: Math.sin(h), z: Math.cos(h) };
       world.bodies.forEach((b) => {
         if (!b.isDynamic()) return;
         const p = b.translation();
         if (Math.hypot(p.x - car.x, p.y - car.y, p.z - car.z) > 3.5) return; // the truck and what it carries
-        near.push(b);
         const v = b.linvel();
         const along = v.x * ahead.x + v.z * ahead.z;
-        const add = Math.max(0, Math.min(kick, BOOST.maxSpeed - along));
+        const add = Math.max(0, Math.min(BOOST.kick, BOOST.maxSpeed - along));
         b.setLinvel({ x: v.x + ahead.x * add, y: v.y, z: v.z + ahead.z * add }, true);
       });
-      // the slanted part: the tyres' side grip would soak up a sideways shove, so it is carried like the
-      // wind (a slide that fades out)
-      if (Math.abs(d.angle) > 1e-3) o.slide = { from: t, v: BOOST.kick * Math.sin(d.angle) * BOOST.slideGain, bodies: near };
     }
     o.inside = on;
-    if (o.slide) {
-      const k = 1 - (t - o.slide.from) / BOOST.slideSecs;
-      if (k <= 0) o.slide = null;
-      else {
-        const step = o.slide.v * k * dt; // toward local +x for a positive angle
-        for (const b of o.slide.bodies) {
-          const p = b.translation();
-          b.setTranslation({ x: p.x + Math.cos(h) * step, y: p.y, z: p.z - Math.sin(h) * step }, true);
-        }
-      }
-    }
   } else if (o.kind === 'spinner') {
     o.body.setNextKinematicRotation(yawQ(h + spinnerAngle(d, t)));
   } else if (o.kind === 'cannonball') {

@@ -267,7 +267,7 @@ export function createLevelView(scene, level, phys) {
     post: new THREE.MeshStandardMaterial({ map: stripes('#c96b5f', '#efe9df'), roughness: 1 }),
     cannonball: new THREE.MeshStandardMaterial({ color: 0x4a4744, roughness: 0.8, flatShading: true }),
     crate: new THREE.MeshStandardMaterial({ map: planks(), color: 0xf0dcc0, roughness: 1 }),
-    plank: new THREE.MeshStandardMaterial({ map: planks(), roughness: 1, ...onTop }),
+    ferry: new THREE.MeshStandardMaterial({ map: planks(), color: 0xd8c8b0, roughness: 1, ...onTop }),
   };
   const postMat = new THREE.MeshStandardMaterial({ color: 0x8a6c50, roughness: 1, flatShading: true });
   const specials = []; // per-frame updates for things that are not a single mirrored body
@@ -334,6 +334,7 @@ export function createLevelView(scene, level, phys) {
       pivot.position.set(d.x, d.y - 3.3, d.z);
     }
     if (o.body) mirrors.push({ o, mesh });
+    if (o.kind === 'ferry') buildSpecial(o); // its posts and cables
   }
 
   function buildSpecial(o) {
@@ -367,10 +368,9 @@ export function createLevelView(scene, level, phys) {
       const chevrons = [-1, 0, 1].map((k) => {
         const mat = new THREE.MeshBasicMaterial({ color: 0xffc93c, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
         const m = add(new THREE.Mesh(geo, mat), false, false);
-        const off = k + 0.3; // chevrons spaced 1 m along the arrow, kept on the pad
-        const p = at(Math.sin(d.angle) * off, Math.cos(d.angle) * off);
+        const p = at(0, k + 0.3); // chevrons 1 m apart along the trail, kept on the pad
         m.position.set(p.x, d.y + 0.075, p.z);
-        m.rotation.y = yaw + d.angle;
+        m.rotation.y = yaw;
         return { m, mat, k };
       });
       const dim = new THREE.Color(0x8a6a2a);
@@ -511,36 +511,12 @@ export function createLevelView(scene, level, phys) {
         });
         mesh.instanceMatrix.needsUpdate = true;
       });
-    } else if (o.kind === 'ropeBridge') {
-      // posts at both ends and four ropes: two along the plank edges, two hand ropes above them
-      const half = d.w / 2 + 0.15;
-      for (const lz of [-d.len / 2, d.len / 2]) for (const sx of [-1, 1]) box(0.3, 2.4, 0.3, postMat, sx * half, d.y + 0.5, lz);
-      const ropeMat = new THREE.LineBasicMaterial({ color: 0x6b4f33 });
-      const n = o.planks.length;
-      const lines = [-1, 1].flatMap((sx) => [0, 1.1].map((up) => {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array((n + 2) * 3), 3));
-        const line = new THREE.Line(g, ropeMat);
-        line.frustumCulled = false;
-        root.add(line);
-        return { g, sx, up };
-      }));
-      const v = new THREE.Vector3();
-      const qt = new THREE.Quaternion();
-      specials.push((pose) => {
-        for (const L of lines) {
-          const arr = L.g.attributes.position.array;
-          const ends = [-d.len / 2, d.len / 2].map((lz) => at(L.sx * half, lz));
-          arr.set([ends[0].x, d.y + L.up, ends[0].z], 0);
-          o.planks.forEach((b, k) => {
-            const { p, q } = pose(b);
-            v.set(L.sx * half, L.up, 0).applyQuaternion(qt.set(q.x, q.y, q.z, q.w));
-            arr.set([p.x + v.x, p.y + v.y, p.z + v.z], (k + 1) * 3);
-          });
-          arr.set([ends[1].x, d.y + L.up, ends[1].z], (n + 1) * 3);
-          L.g.attributes.position.needsUpdate = true;
-        }
-      });
+    } else if (o.kind === 'ferry') {
+      // posts at the four corners of the pit and a cable along each side, the deck runs between them
+      const half = d.w / 2 + 0.35;
+      for (const lz of [-d.len / 2, d.len / 2]) for (const sx of [-1, 1]) box(0.3, 2.6, 0.3, postMat, sx * half, d.y + 0.4, lz);
+      const cable = new THREE.MeshStandardMaterial({ color: 0x5a5550, roughness: 0.6 });
+      for (const sx of [-1, 1]) box(0.06, 0.06, d.len, cable, sx * half, d.y + 1.5, 0).castShadow = false;
     }
   }
 

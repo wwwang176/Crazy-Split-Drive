@@ -47,3 +47,25 @@ test('discs are small, routes start and end on them; map data is compact', () =>
   const t = buildTerrain(lvl);
   expect(t.heights.length).toBe(t.rows * t.cols);
 });
+
+// Spec §23: every kind of obstacle turns up about as often as the others (it used to be 13% gates and
+// 0.6% elevators: long pieces rarely found room and short ones filled in).
+test('obstacle kinds are spread evenly over many levels', () => {
+  const runs = {};
+  let total = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    for (const s of generateLevel(seed * 7919).sections)
+      for (const r of s.routes)
+        (r.icons ?? []).forEach((ic, k, all) => {
+          if (k && all[k - 1].type === ic.type) return; // a run of the same kind counts once
+          runs[ic.type] = (runs[ic.type] ?? 0) + 1;
+          total++;
+        });
+  }
+  for (const type of OBSTACLE_TYPES) {
+    const share = (runs[type] ?? 0) / total;
+    expect({ type, share }).toEqual({ type, share: expect.any(Number) });
+    expect(share, type).toBeGreaterThan(0.02);
+    expect(share, type).toBeLessThan(0.085);
+  }
+}, 120000);

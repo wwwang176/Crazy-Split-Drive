@@ -21,4 +21,5 @@ export const OBSTACLE_ICONS = {
   ropeBridge: { glyph: '吊', color: '#8c6a44', name: '吊橋' },
   piles: { glyph: '樁', color: '#8f8a80', name: '地樁陷阱' },
   crates: { glyph: '箱', color: '#c8873a', name: '箱子牆' },
+  boost: { glyph: '速', color: '#e8a020', name: '加速板' },
 };

@@ -1,6 +1,7 @@
 import { buildTerrain, roadIndex, toLocal, toWorld } from '../../../shared/level/generate.js';
 import { terrainTiles, zoneMesh, ZONE } from './terrainTiles.js';
 import { apron, roadCollider, roadTop } from './roadGeometry.js';
+import { BOOST } from '../../../shared/level/obstacles.js';
 
 const GRIP = { gravel: 0.4, ice: 0.04 }; // tyre grip on special surfaces (1 = dirt); ice: almost none, but a stopped truck can still creep off it
 
@@ -153,6 +154,8 @@ export function createLevelPhysics(R, world, level, opts = {}) {
       objects.push({ kind: 'rails', def, body: null, shape: { type: 'none' } });
     } else if (def.kind === 'fan') {
       objects.push({ kind: 'fan', def, body: null, shape: { type: 'none' }, gust: 0 });
+    } else if (def.kind === 'boost') {
+      objects.push({ kind: 'boost', def, body: null, shape: { type: 'none' }, inside: false, slide: null, fired: -1 });
     } else if (def.kind === 'turntable') {
       const body = kin(def, 0, 0, 0);
       // a spinning floor: whatever is on it turns with it (no walls: lanes that jam a truck are no fun)
@@ -591,6 +594,40 @@ function stepObject(o, t, dt, car, speed, world, truck) {
       if (Math.abs(l.lz) > d.len / 2 || across < -(LEVEL_W / 2 + 2.5) || across > LEVEL_W / 2 + 9 || p.y > d.y + 6) return;
       b.setTranslation({ x: p.x + dir.x, y: p.y, z: p.z + dir.z }, true);
     });
+  } else if (o.kind === 'boost') {
+    // driving onto the pad shoves the truck (and its load) the way the arrow points, once per pass
+    const on = !!(loc && truck && Math.abs(loc.lx) < d.w / 2 && Math.abs(loc.lz) < d.len / 2 + 0.3 && car.y > d.y - 0.5 && car.y < d.y + 2.5);
+    if (on && !o.inside) {
+      o.fired = t;
+      const ahead = { x: Math.sin(h), z: Math.cos(h) }; // along the trail
+      const kick = BOOST.kick * Math.cos(d.angle);
+      const near = [];
+      world.bodies.forEach((b) => {
+        if (!b.isDynamic()) return;
+        const p = b.translation();
+        if (Math.hypot(p.x - car.x, p.y - car.y, p.z - car.z) > 3.5) return; // the truck and what it carries
+        near.push(b);
+        const v = b.linvel();
+        const along = v.x * ahead.x + v.z * ahead.z;
+        const add = Math.max(0, Math.min(kick, BOOST.maxSpeed - along));
+        b.setLinvel({ x: v.x + ahead.x * add, y: v.y, z: v.z + ahead.z * add }, true);
+      });
+      // the slanted part: the tyres' side grip would soak up a sideways shove, so it is carried like the
+      // wind (a slide that fades out)
+      if (Math.abs(d.angle) > 1e-3) o.slide = { from: t, v: BOOST.kick * Math.sin(d.angle) * BOOST.slideGain, bodies: near };
+    }
+    o.inside = on;
+    if (o.slide) {
+      const k = 1 - (t - o.slide.from) / BOOST.slideSecs;
+      if (k <= 0) o.slide = null;
+      else {
+        const step = o.slide.v * k * dt; // toward local +x for a positive angle
+        for (const b of o.slide.bodies) {
+          const p = b.translation();
+          b.setTranslation({ x: p.x + Math.cos(h) * step, y: p.y, z: p.z - Math.sin(h) * step }, true);
+        }
+      }
+    }
   } else if (o.kind === 'spinner') {
     o.body.setNextKinematicRotation(yawQ(h + spinnerAngle(d, t)));
   } else if (o.kind === 'cannonball') {

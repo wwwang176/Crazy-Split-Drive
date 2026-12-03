@@ -337,7 +337,44 @@ export function createLevelView(scene, level, phys) {
       m.rotation.y = rot;
       return m;
     };
-    if (o.kind === 'rails') {
+    if (o.kind === 'boost') {
+      // a dark pad across the trail with a yellow rim and three chevrons the way it shoves; they glow in a
+      // running wave, and flash when the truck sets it off
+      const pad = box(d.w, 0.08, d.len, new THREE.MeshStandardMaterial({ color: 0x3d4248, roughness: 0.9 }), 0, d.y + 0.02, 0);
+      pad.castShadow = false;
+      for (const sz of [-1, 1]) box(d.w, 0.1, 0.25, new THREE.MeshStandardMaterial({ color: 0xe8b23a, roughness: 0.9 }), 0, d.y + 0.03, (sz * (d.len - 0.25)) / 2).castShadow = false;
+      const shape = new THREE.Shape();
+      // a chevron pointing +y: 2.4 m wide, 0.55 m thick
+      shape.moveTo(-1.2, -0.5);
+      shape.lineTo(0, 0.45);
+      shape.lineTo(1.2, -0.5);
+      shape.lineTo(1.2, -1.05);
+      shape.lineTo(0, -0.1);
+      shape.lineTo(-1.2, -1.05);
+      shape.closePath();
+      const geo = new THREE.ShapeGeometry(shape).rotateX(Math.PI / 2); // lie flat, pointing local +z
+      const chevrons = [-1, 0, 1].map((k) => {
+        const mat = new THREE.MeshBasicMaterial({ color: 0xffc93c, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+        const m = add(new THREE.Mesh(geo, mat), false, false);
+        const off = k + 0.3; // chevrons spaced 1 m along the arrow, kept on the pad
+        const p = at(Math.sin(d.angle) * off, Math.cos(d.angle) * off);
+        m.position.set(p.x, d.y + 0.075, p.z);
+        m.rotation.y = yaw + d.angle;
+        return { m, mat, k };
+      });
+      const dim = new THREE.Color(0x8a6a2a);
+      const lit = new THREE.Color(0xffd24a);
+      const flash = new THREE.Color(0xffffff);
+      specials.push(() => {
+        const t = phys.time();
+        const since = t - o.fired;
+        for (const c of chevrons) {
+          const wave = 0.5 + 0.5 * Math.sin(t * 7 - c.k * 1.6); // runs the way the arrow points
+          c.mat.color.copy(dim).lerp(lit, wave);
+          if (since >= 0 && since < 0.5) c.mat.color.lerp(flash, 1 - since / 0.5);
+        }
+      });
+    } else if (o.kind === 'rails') {
       // two planks a wheel wide, on beams and posts down into the pit
       for (const sx of [-1, 1]) box(d.railW, 0.16, d.len, wood, (sx * d.gauge) / 2, d.y - 0.08, 0);
       for (let z = -d.len / 2 + 1; z <= d.len / 2 - 1 + 1e-6; z += 3) {

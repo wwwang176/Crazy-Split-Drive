@@ -10,6 +10,8 @@ const W = LEVEL.roadW;
 /** Pile trap layout: 9 columns of 1.3 m piles, 0.25 m apart: across the 8 m trail and on past its dirt edges. */
 export const PILE = { cols: 9, pitch: 1.55, half: 0.65 };
 const S = LEVEL.sample;
+/** Boost pad: length along the trail, the shove (m/s) and the most its arrow slants off straight ahead (rad). */
+export const BOOST = { padLen: 4, kick: 7, maxAngle: 0.44, maxSpeed: 18, slideSecs: 1, slideGain: 1.4 };
 export const smooth = (t) => t * t * (3 - 2 * t);
 
 /** Sample z0..z1 (inclusive) every ≤ S metres; fn(t, z) → partial point. */
@@ -405,6 +407,25 @@ export const OBSTACLES = {
         platform: true,
         envelope: W / 2 + 0.5,
         iconAt: (z1 + z2) / 2,
+      };
+    },
+  },
+
+  boost: {
+    // a pad across the trail with an arrow on it (spec §22): drive onto it and the truck is shoved the way
+    // the arrow points. Straight ahead it is a burst of speed (brake before what comes next); slanted, it
+    // also throws the truck toward one edge
+    params: (rng, ext) => ({
+      angle: ext === 'min' ? 0 : ext === 'max' ? BOOST.maxAngle : rng.pick([0, 0, BOOST.maxAngle, -BOOST.maxAngle]),
+    }),
+    build({ angle }) {
+      const L = 10;
+      return {
+        length: L,
+        segments: [straight(0, L)],
+        // the pad runs past the dirt edges: no way round it
+        objects: [{ kind: 'boost', z: L / 2, x: 0, y: 0, w: W + 2, len: BOOST.padLen, angle }],
+        envelope: W / 2 + 1,
       };
     },
   },

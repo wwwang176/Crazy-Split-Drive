@@ -24,6 +24,7 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
   const sp = phys.spawn(0);
   const car = createCar(R, world, sp);
   car.gripFn = phys.gripFor;
+  globalThis.__apHook?.({ world, phys, car }); // scratch scripts: look inside a run
   // one long path: every point remembers its section, route id and distance along that route
   const path = [];
   const ids = [];
@@ -71,7 +72,13 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
     let toEnd = 0;
     for (let k = i; k < path.length - 1 && path[k + 1].sec === here.sec && toEnd < 16; k++) toEnd += Math.hypot(path[k + 1].x - path[k].x, path[k + 1].z - path[k].z);
     const arriving = toEnd < 15 && here.sec === checkpoint;
-    const look = arriving ? 3 : (here.w ?? 8) < 6 ? 5 : 8;
+    // a narrow deck on or just ahead: short look-ahead, so it does not cut the inside of a curved bridge
+    let narrowAhead = (here.w ?? 8) < 6;
+    for (let k = i, run = 0; k < path.length - 1 && run < 14 && !narrowAhead; k++) {
+      run += Math.hypot(path[k + 1].x - path[k].x, path[k + 1].z - path[k].z);
+      narrowAhead = (path[k + 1].w ?? 8) < 6;
+    }
+    const look = arriving ? 3 : narrowAhead ? 4 : 8;
     let j = i;
     let acc = 0;
     while (j < path.length - 1 && acc < look) {

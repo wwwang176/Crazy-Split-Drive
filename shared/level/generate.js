@@ -292,14 +292,14 @@ function homeIn(t, B) {
  * ≥ PIECE_GAP apart, never within 16 m of a crossing). Returns a full route or null.
  */
 const PIECE_GAP = 4;
-const SURFACE_CODE = { gravel: 1, ice: 2 };
+const SURFACE_CODE = { mud: 1, ice: 2 };
 const CROSS_CLEAR = 9; // m of plain trail either side of a crossing
 const PIECE_CLEAR = 4; // m between an obstacle's envelope and another trail
 /** Obstacles that can come as a tight run of two or three of the same kind. */
 /** Pieces that can bend round a curve (one stretch of road, nothing that needs a straight line). */
-const CURVES = new Set(['timedGate', 'pendulum', 'cannons', 'crates', 'moguls', 'steepSlope', 'spinner', 'sweeper', 'narrowBridge', 'gravel']); // not wind: its blowing zone is a straight box // not ice: with almost no grip a truck cannot follow a curve
+const CURVES = new Set(['timedGate', 'pendulum', 'cannons', 'crates', 'moguls', 'steepSlope', 'spinner', 'sweeper', 'narrowBridge', 'mud']); // not wind: its blowing zone is a straight box // not ice: with almost no grip a truck cannot follow a curve
 /** Pieces whose sideways wiggle is dropped when they go on a curve. */
-const FLATTEN = new Set(['narrowBridge', 'gravel']);
+const FLATTEN = new Set(['narrowBridge', 'mud']);
 const CLUSTERS = new Set(OBSTACLE_TYPES.filter((t) => t !== 'elevator' && t !== 'steepSlope')); // too long to repeat
 function furnish(rng, tr, trails, wanted, opts, routeId, A, prevNear = []) {
   const others = [...trails.filter((o) => o !== tr).flatMap((o) => o.segments.flat()), ...prevNear];
@@ -345,7 +345,7 @@ function furnish(rng, tr, trails, wanted, opts, routeId, A, prevNear = []) {
     const n = !opts.types && CLUSTERS.has(type) ? rng.pick(LEVEL.runSizes) : 1;
     const pieces = Array.from({ length: n }, () => buildPiece(type, rng, opts.extreme));
     const gaps = Array.from({ length: n }, () => rng.range(...LEVEL.clusterGap));
-    // bridges and gravel lose their wiggle on a curve (the curve is the wiggle)
+    // bridges and mud lose their wiggle on a curve (the curve is the wiggle)
     const flat = FLATTEN.has(type) ? Array.from({ length: n }, () => buildPiece(type, rng, opts.extreme, { bend: 0 })) : null;
     for (let size = n; size >= 1 && !tryPlace(pieces.slice(0, size), gaps, flat?.slice(0, size)); size--);
     if (need < before) placedTypes.add(type);
@@ -974,7 +974,7 @@ export function buildTerrain(level, cellSize = LEVEL.terrainCell, margin = LEVEL
   const heights = new Float32Array(cols * rows);
   const clearance = new Float32Array(cols * rows).fill(1e9); // m from the nearest trail edge / disc apron
   // painting the trails into the ground (spec §17): m outside the nearest plain trail's edge (negative =
-  // on it), that trail's surface height here, and its surface (0 dirt, 1 gravel, 2 ice)
+  // on it), that trail's surface height here, and its surface (0 dirt, 1 mud, 2 ice)
   const trailEdge = new Float32Array(cols * rows).fill(1e9);
   const roadY = new Float32Array(cols * rows).fill(NaN);
   const surface = new Uint8Array(cols * rows);

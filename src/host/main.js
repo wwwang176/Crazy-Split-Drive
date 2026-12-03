@@ -182,6 +182,7 @@ async function startLevel(run) {
   const sp = game.level.spawn(game.checkpoint);
   game.car = createCar(RAPIER, game.world, sp);
   game.car.gripFn = game.level.gripFor;
+  game.car.dragFn = game.level.dragFor;
   game.carView = createCarView(gfx.scene);
   game.carView.sync(game.car);
   game.cargo = createCargo(RAPIER, game.world, game.car);

@@ -12,11 +12,11 @@ const DETAIL = [
   [60, 2],
   [Infinity, 4],
 ];
-export const ZONE = { ground: 0, gravel: 1, ice: 2 };
+export const ZONE = { ground: 0, mud: 1, ice: 2 };
 
 /**
  * [{ c0, r0, c1, r1, step, cs, rs, tris, zone }]: cs / rs the grid columns / rows the tile samples, tris
- * vertex triples as grid indices, zone per triangle (ZONE: gravel and ice reach APRON past the trail edge).
+ * vertex triples as grid indices, zone per triangle (ZONE: mud and ice reach APRON past the trail edge).
  */
 export function terrainTiles(t) {
   const n = Math.round(TILE / t.cellSize);

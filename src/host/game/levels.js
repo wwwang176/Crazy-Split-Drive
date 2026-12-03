@@ -18,6 +18,7 @@ export function buildLevelFor(R, world, scene, seed, pre = null) {
     plazaAt: phys.plazaAt,
     isFallen: phys.isFallen,
     gripFor: phys.gripFor,
+    dragFor: phys.dragFor,
     update: (dt, car) => phys.update(dt, car),
     track: (pos, dt, heading, speed) => phys.track(pos, dt, heading, speed),
     resetPose: (cp) => phys.resetPose(cp),

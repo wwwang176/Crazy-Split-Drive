@@ -60,16 +60,6 @@ const planks = () =>
       g.fillRect(0, ((i + 1) * s) / 8 - 2, s, 2);
     }
   });
-const gravelTex = () =>
-  canvasTex('gravel', (g, s) => {
-    g.fillStyle = '#a89a86';
-    g.fillRect(0, 0, s, s);
-    for (let i = 0; i < 900; i++) {
-      const v = 140 + Math.floor(Math.random() * 50);
-      g.fillStyle = `rgb(${v + 10},${v + 4},${v - 8})`;
-      g.fillRect(Math.random() * s, Math.random() * s, 3, 3);
-    }
-  });
 /** Ice on the ground: pale blue with cloudy patches and fine white cracks; tiles seamlessly. */
 const iceGroundTex = () =>
   canvasTex(
@@ -148,6 +138,8 @@ export function createLevelView(scene, level, phys) {
   const chunkGeo = new THREE.IcosahedronGeometry(1, 0);
   const chunkMat = new THREE.MeshStandardMaterial({ color: 0xf2fbff, emissive: 0x2a4652, roughness: 0.1, flatShading: true, transparent: true, opacity: 0.85 });
   const deckMat = new THREE.MeshStandardMaterial({ map: planks(), roughness: 1 });
+  const puddleGeo = new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2);
+  const puddleMat = new THREE.MeshStandardMaterial({ color: 0x4f3826, roughness: 0.25, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const beamMat = new THREE.MeshStandardMaterial({ color: 0x8a6c50, roughness: 1 });
   const moundMat = new THREE.MeshStandardMaterial({ map: dirt(), roughness: 1, flatShading: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const moundSide = new THREE.MeshStandardMaterial({ color: 0xa8916f, roughness: 1, flatShading: true });
@@ -200,7 +192,23 @@ export function createLevelView(scene, level, phys) {
                 }
               });
             }
-            // plain trail (dirt / gravel) is painted into the terrain itself (spec §17)
+            if (first.surface === 'mud') {
+              // mud: the ground is painted brown (below); dark wet puddles lie about on it
+              part.forEach((p, k) => {
+                if (k % 2) return;
+                const a = part[Math.max(0, k - 1)];
+                const b = part[Math.min(part.length - 1, k + 1)];
+                const L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+                const off = (((k * 7919) % 13) / 12 - 0.5) * (p.w + 2); // across the trail, a little past its edges
+                const x = p.x + ((b.z - a.z) / L) * off;
+                const z = p.z - ((b.x - a.x) / L) * off;
+                const pud = add(new THREE.Mesh(puddleGeo, puddleMat), false, true);
+                pud.position.set(x, Math.max(p.y, t.heightAt(x, z)) + 0.04, z);
+                pud.scale.set(0.9 + ((k * 31) % 7) * 0.12, 1, 0.6 + ((k * 17) % 5) * 0.1);
+                pud.rotation.y = Math.atan2(b.x - a.x, b.z - a.z) + ((k * 13) % 7) * 0.2;
+              });
+            }
+            // plain trail (dirt / mud) is painted into the terrain itself (spec §17)
           }
           start = i;
         }
@@ -561,7 +569,7 @@ export function createLevelView(scene, level, phys) {
     return c;
   };
   const dirtCol = new THREE.Color(0xc8bb9f); // soft, greyish dirt that sits quietly in the landscape
-  const gravelCol = new THREE.Color(0xb7b0a4);
+  const mudCol = new THREE.Color(0x7d5c3e); // wet, dark brown
   for (let r = 0; r < t.rows; r++) {
     for (let k = 0; k < t.cols; k++) {
       const i = r * t.cols + k;
@@ -573,9 +581,10 @@ export function createLevelView(scene, level, phys) {
       const sx = (H(Math.min(t.cols - 1, k + 1), r) - H(Math.max(0, k - 1), r)) / (2 * t.cellSize);
       const sz = (H(k, Math.min(t.rows - 1, r + 1)) - H(k, Math.max(0, r - 1))) / (2 * t.cellSize);
       const fc = colourAt(h, Math.hypot(sx, sz));
-      // trails and disc clearings are painted: bare dirt (gravel) fading out past the edge
-      const paint = 0.92 * (1 - ss(-0.6, t.surface[i] === 1 ? 3.2 : 2.2, edge)); // gravel: as far as its grip runs
-      if (paint > 0) fc.lerp(t.surface[i] === 1 ? gravelCol : dirtCol, paint);
+      // trails and disc clearings are painted: bare dirt (or mud) fading out past the edge
+      const mud = t.surface[i] === ZONE.mud;
+      const paint = 0.92 * (1 - ss(-0.6, mud ? 3.2 : 2.2, edge)); // mud: as far as its drag runs
+      if (paint > 0) fc.lerp(mud ? mudCol : dirtCol, paint);
       col.set([fc.r, fc.g, fc.b], i * 3);
     }
   }

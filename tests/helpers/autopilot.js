@@ -24,6 +24,7 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
   const sp = phys.spawn(0);
   const car = createCar(R, world, sp);
   car.gripFn = phys.gripFor;
+  car.dragFn = phys.dragFor;
   globalThis.__apHook?.({ world, phys, car }); // scratch scripts: look inside a run
   // one long path: every point remembers its section, route id and distance along that route
   const path = [];

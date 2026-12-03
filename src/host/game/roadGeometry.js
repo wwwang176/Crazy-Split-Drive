@@ -80,7 +80,7 @@ export function roadCollider(seg) {
   };
 }
 
-/** How far a surface obstacle (ice, gravel, moguls) runs on past the trail edge, over the ground beside. */
+/** How far a surface obstacle (ice, mud, moguls) runs on past the trail edge, over the ground beside. */
 export const APRON = 2.6;
 
 /**

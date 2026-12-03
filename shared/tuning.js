@@ -33,4 +33,8 @@ export const TUNING = {
   frictionSlip: 2.2,
   sideFrictionStiffness: 1,
   comDrop: 0, // centre of mass at the body centre: lower kills the lean, higher rolls the truck over
+  // mud (spec §22): a drag against the way the truck moves, per wheel in the mud (N for all four):
+  // mudBase once it is rolling, plus mudPerMs per m/s. 1st gear pulls through; higher gears bog down
+  mudBase: 2500,
+  mudPerMs: 900,
 };

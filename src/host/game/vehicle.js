@@ -73,7 +73,8 @@ export function createCar(R, world, { pos = { x: 0, y: 1, z: 0 }, yaw = 0 } = {}
     vehicle,
     dt: dt0,
     steer: 0,
-    gripFn: null, // (groundCollider) → friction multiplier (gravel < 1)
+    gripFn: null, // (groundCollider) → friction multiplier (ice < 1)
+    dragFn: null, // (groundCollider) → 1 where the ground is mud, else 0
     lastOut: { driveForce: 0, brakeForce: 0, events: [] },
 
     speed() {
@@ -96,6 +97,21 @@ export function createCar(R, world, { pos = { x: 0, y: 1, z: 0 }, yaw = 0 } = {}
         if (car.gripFn) vehicle.setWheelFrictionSlip(i, T.frictionSlip * car.gripFn(vehicle.wheelGroundObject(i)));
       }
       vehicle.updateVehicle(dt);
+      // mud: each wheel in it drags against the way the truck is going (a chassis push: the wheel brake
+      // is off whenever the throttle is on)
+      if (car.dragFn) {
+        let mud = 0;
+        for (let i = 0; i < 4; i++) if (vehicle.wheelIsInContact(i)) mud += car.dragFn(vehicle.wheelGroundObject(i)) / 4;
+        if (mud > 0) {
+          const v = body.linvel();
+          const sp = Math.hypot(v.x, v.z);
+          if (sp > 0.05) {
+            const roll = Math.min(1, sp / 1.5); // eases in from a standstill, so a stopped truck is not pushed back
+            const f = mud * (T.mudBase * roll + T.mudPerMs * sp) * dt;
+            body.applyImpulse({ x: (-v.x / sp) * f, y: 0, z: (-v.z / sp) * f }, true);
+          }
+        }
+      }
       // Rapier's ray-cast wheels stand on moving bodies but never push on them: give each one the
       // wheel's load back (equal and opposite), so a seesaw tips under the truck and crates get squashed
       for (let i = 0; i < 4; i++) {

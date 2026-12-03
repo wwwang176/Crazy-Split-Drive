@@ -110,3 +110,23 @@ test('parked across a side slope, all four wheels stay on the ground', () => {
   }
   expect([0, 1, 2, 3].filter((i) => car.vehicle.wheelIsInContact(i)).length).toBe(4);
 });
+
+// Spec §22: mud drags at the wheels. It slows the truck to a crawl; 1st gear pulls through it, a higher
+// gear bogs down.
+test('mud: 1st gear crawls through, 3rd gear bogs down', () => {
+  const run = (gear) => {
+    const world = createWorld(R);
+    const ground = world.createCollider(R.ColliderDesc.cuboid(500, 0.5, 500).setTranslation(0, -0.5, 0));
+    const car = createCar(R, world, { pos: { x: 0, y: 1, z: 0 } });
+    car.dragFn = (c) => (c && c.handle === ground.handle ? 1 : 0);
+    for (let i = 0; i < 60; i++) car.update(1 / 60, none), world.step();
+    car.dt.gear = gear;
+    car.body.setLinvel({ x: 0, y: 0, z: 8 }, true); // drives in at 29 km/h
+    for (let i = 0; i < 60 * 6; i++) car.update(1 / 60, { ...none, throttle: true }), world.step();
+    return car.speed();
+  };
+  const first = run(1);
+  expect(first).toBeGreaterThan(3); // still going ...
+  expect(first).toBeLessThan(6); // ... but slowly (1st on dry ground reaches ~7 m/s)
+  expect(run(3)).toBeLessThan(0.5); // stuck
+});

@@ -3,7 +3,8 @@ import { terrainTiles, zoneMesh, ZONE } from './terrainTiles.js';
 import { apron, roadCollider, roadTop } from './roadGeometry.js';
 import { BOOST } from '../../../shared/level/obstacles.js';
 
-const GRIP = { gravel: 0.4, ice: 0.04 }; // tyre grip on special surfaces (1 = dirt); ice: almost none, but a stopped truck can still creep off it
+const GRIP = { ice: 0.04 }; // tyre grip on special surfaces (1 = dirt); ice: almost none, but a stopped truck can still creep off it
+const DRAG = { mud: 1 }; // mud drags at the wheels (vehicle.js: TUNING.mudBase / mudPerMs)
 
 /**
  * Rapier side of a generated level (no Three.js, so it runs in Node tests).
@@ -38,13 +39,14 @@ function bridgeTwist(pairs, dt) {
 
 export function createLevelPhysics(R, world, level, opts = {}) {
   const grip = new Map(); // collider handle → grip of its surface
+  const drag = new Map(); // collider handle → mud drag
   const idx = roadIndex(level);
   const terrain = opts.terrain ?? buildTerrain(level);
 
   for (const s of level.sections) {
     for (const r of s.routes) {
       for (const seg of r.segments) {
-        // split gravel stretches into their own colliders so wheels can tell the surface
+        // split mud and ice stretches into their own colliders so wheels can tell the surface
         for (const run of splitBySurface(seg)) {
           if (run.pts.length < 2) continue;
           // built structures (bridges, ramps) are solid slabs; trails are a surface on the terrain
@@ -58,7 +60,8 @@ export function createLevelPhysics(R, world, level, opts = {}) {
           }
           const col = world.createCollider(R.ColliderDesc.trimesh(vertices, indices).setFriction(run.surf === 'ice' ? 0.01 : 0.9));
           if (GRIP[run.surf]) grip.set(col.handle, GRIP[run.surf]);
-          // moguls run on over the ground beside the trail (ice and gravel do too: see the terrain zones below)
+          if (DRAG[run.surf]) drag.set(col.handle, DRAG[run.surf]);
+          // moguls run on over the ground beside the trail (ice and mud do too: see the terrain zones below)
           if (run.deck === 'dirt') {
             const a = apron(run.pts, terrain.heightAt);
             const side = world.createCollider(R.ColliderDesc.trimesh(new Float32Array(a.positions), new Uint32Array(a.indices)).setFriction(run.surf === 'ice' ? 0.01 : 0.9));
@@ -72,18 +75,19 @@ export function createLevelPhysics(R, world, level, opts = {}) {
 
 
   // terrain: a triangle mesh with the same split as the drawn ground and heightAt (spec §14)
-  // in tiles: full detail near the trails, coarser further out. Ground beside an icy or gravel trail is
-  // that surface too, out to APRON past the edge, so there is no grippy strip to drive round it on
+  // in tiles: full detail near the trails, coarser further out. Ground beside an icy or muddy trail is
+  // that surface too, out to APRON past the edge, so there is no firm strip to drive round it on
   const tiles = (terrain.tiles ??= terrainTiles(terrain));
-  for (const [zone, friction, g] of [
-    [ZONE.ground, 0.7, 1],
-    [ZONE.gravel, 0.7, GRIP.gravel],
-    [ZONE.ice, 0.01, GRIP.ice],
+  for (const [zone, friction, g, dr] of [
+    [ZONE.ground, 0.7, 1, 0],
+    [ZONE.mud, 0.7, 1, DRAG.mud],
+    [ZONE.ice, 0.01, GRIP.ice, 0],
   ]) {
     const m = zoneMesh(terrain, tiles, [zone]);
     if (!m.indices.length) continue;
     const col = world.createCollider(R.ColliderDesc.trimesh(m.vertices, m.indices).setFriction(friction));
     if (g !== 1) grip.set(col.handle, g);
+    if (dr) drag.set(col.handle, dr);
   }
 
   const objects = [];
@@ -286,6 +290,7 @@ export function createLevelPhysics(R, world, level, opts = {}) {
     trackState: () => tracker.state(),
     time: () => time,
     gripFor: (collider) => (collider ? grip.get(collider.handle) ?? 1 : 1),
+    dragFor: (collider) => (collider ? drag.get(collider.handle) ?? 0 : 0),
     update(dt, car) {
       time += dt;
       const cp = car?.position();

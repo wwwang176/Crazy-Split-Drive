@@ -9,7 +9,7 @@ export const OBSTACLE_ICONS = {
   elevator: { glyph: '升', color: '#2aa08a', name: '升降平台' },
   seesaw: { glyph: '蹺', color: '#c03a8a', name: '蹺蹺板' },
   pendulum: { glyph: '擺', color: '#5a6ad2', name: '擺錘' },
-  gravel: { glyph: '滑', color: '#7a7a7a', name: '碎石路' },
+  mud: { glyph: '泥', color: '#7a5634', name: '泥巴路' },
   moguls: { glyph: '波', color: '#b07a3a', name: '波浪路' },
   spinner: { glyph: '轉', color: '#e0a020', name: '旋轉門' },
   slalom: { glyph: '繞', color: '#e05050', name: '繞樁' },

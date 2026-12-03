@@ -267,7 +267,9 @@ export const OBSTACLES = {
     },
   },
 
-  gravel: {
+  mud: {
+    // a wallow of mud across the trail and the ground beside it: it drags at the wheels (spec §22), so
+    // the truck slows to a crawl; in 1st gear it pulls through, in a higher gear it bogs down
     params: (rng, ext) => ({
       length: ext === 'max' ? 28 : ext === 'min' ? 16 : rng.range(16, 28),
       bend: ext === 'max' ? 4 : ext === 'min' ? 2 : rng.range(2, 4),
@@ -276,7 +278,7 @@ export const OBSTACLES = {
       const A = bendAmp(L, bend);
       return {
         length: L,
-        segments: [run(0, L, (t) => ({ x: (A * (1 - Math.cos(2 * Math.PI * t))) / 2, surface: 'gravel' }))],
+        segments: [run(0, L, (t) => ({ x: (A * (1 - Math.cos(2 * Math.PI * t))) / 2, surface: 'mud' }))],
         objects: [],
         envelope: W / 2 + A,
       };

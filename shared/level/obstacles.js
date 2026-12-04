@@ -13,6 +13,8 @@ const S = LEVEL.sample;
 /** Boost pad: length along the trail, the shove (m/s) along the trail, and the speed it never pushes past. */
 /** Shuttle deck: width, length along the trail, gap to the trail end when docked, mean speed (m/s), stop at each side (s). */
 export const FERRY = { w: 5.2, deck: 6.5, gap: 0.1, speed: 2.4, dwell: 1 };
+/** Narrow bridge S: radius of its arcs (m) and how far each first/last arc turns (degrees). */
+export const BRIDGE = { radius: [8, 9.5], turn: [28, 36] };
 export const BOOST = { padLen: 4, kick: 14, maxSpeed: 24 };
 export const smooth = (t) => t * t * (3 - 2 * t);
 
@@ -58,26 +60,53 @@ function fitAmp(make, A) {
 
 export const OBSTACLES = {
   narrowBridge: {
+    // an S of four arcs on a tight radius (spec §25): left, right across, back, so the team has to
+    // steer the whole way over a deck about twice the truck's width
     params: (rng, ext) => ({
-      length: ext ? (ext === 'min' ? 16 : 28) : rng.range(16, 28),
       width: ext === 'min' ? 4.2 : ext === 'max' ? 5.2 : rng.range(4.2, 5.2),
-      bend: ext === 'max' ? 3 : ext === 'min' ? 0 : rng.chance(0.5) ? rng.range(1.5, 3) : 0,
+      radius: ext === 'max' ? BRIDGE.radius[0] : ext === 'min' ? BRIDGE.radius[1] : rng.range(...BRIDGE.radius),
+      turn: ext === 'max' ? BRIDGE.turn[1] : ext === 'min' ? BRIDGE.turn[0] : rng.range(...BRIDGE.turn),
+      side: rng.chance(0.5) ? 1 : -1,
     }),
-    build({ length, width, bend }) {
-      const L = length;
-      const A = bendAmp(L, bend);
+    build({ width, radius: R, turn, side }) {
       const taper = 4;
+      // arcs turn +θ, −(θ+φ), +(θ+φ), −θ: one lobe each side, crossing the centre line at −φ in the
+      // middle, where cos φ = 2 cos θ − 1 brings it back to x = 0 at the halfway point
+      const th = (turn * Math.PI) / 180;
+      const ph = Math.acos(2 * Math.cos(th) - 1);
+      const arcs = [[R * th, side], [R * (th + ph), -side], [R * (th + ph), side], [R * th, -side]].map(([len, sd]) => [len, sd / R]);
+      // a point every ≤ 2 m of road, placed exactly on its arc (so the S closes back on x = 0)
+      const total = arcs.reduce((n, [len]) => n + len, 0);
+      const keep = Math.ceil(total / S);
+      const mid = [];
+      let [x, z, h] = [0, taper, 0];
+      let [ai, into] = [0, 0];
+      for (let j = 1; j <= keep; j++) {
+        let left = total / keep;
+        while (left > 1e-9) {
+          const [len, k] = arcs[ai];
+          const ds = Math.min(left, len - into);
+          const h1 = h + k * ds;
+          [x, z] = [x + (Math.cos(h) - Math.cos(h1)) / k, z + (Math.sin(h1) - Math.sin(h)) / k];
+          [h, into, left] = [h1, into + ds, left - ds];
+          if (into >= len - 1e-9 && ai < arcs.length - 1) [ai, into] = [ai + 1, 0];
+        }
+        mid.push({ x: j === keep ? 0 : x, z, y: 0, w: width, tight: true });
+      }
+      const end = z;
+      const peak = Math.max(...mid.map((q) => Math.abs(q.x)));
       return {
-        length: L + taper * 2,
+        length: end + taper,
         segments: [
           [
             ...run(0, taper, (t) => ({ w: W + (width - W) * smooth(t) })).slice(0, -1),
-            ...run(taper, taper + L, (t) => ({ w: width, x: (A * (1 - Math.cos(2 * Math.PI * t))) / 2 })).slice(0, -1),
-            ...run(taper + L, L + taper * 2, (t) => ({ w: width + (W - width) * smooth(t) })),
+            { z: taper, x: 0, y: 0, w: width, tight: true },
+            ...mid.slice(0, -1),
+            ...run(end, end + taper, (t) => ({ w: width + (W - width) * smooth(t), ...(t === 0 ? { tight: true } : {}) })),
           ],
         ],
         objects: [],
-        envelope: W / 2 + A,
+        envelope: W / 2 + peak,
       };
     },
   },

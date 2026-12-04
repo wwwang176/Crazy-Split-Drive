@@ -4,6 +4,7 @@ import { FERRY } from '../../shared/level/obstacles.js';
 import { toLocal, toWorld } from '../../shared/level/generate.js';
 
 const DT = 1 / 60;
+const BOARD = 4.5; // m/s onto a ferry deck
 
 /** Lateral line through a slalom: from the middle into each row's opening and back out. */
 function slalomX(m, lz) {
@@ -179,9 +180,22 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
         else target = lc.lz < f.lz - 0.3 ? 1.2 : 0;
       } else if (lc.lz < -d.len / 2 + 0.5) {
         const nose = -d.len / 2 - (lc.lz + 2.1); // m from the bumper to the pit edge
-        if (!committed.has(f) && at(near, 0.8) && at(near, 1.6)) committed.add(f);
-        if (committed.has(f)) target = 3;
-        else target = nose > 1.2 ? Math.min(target, nose > 6 ? 3 : 1.2) : 0;
+        // roll on at boarding speed: commit only if the deck sits at this bank from when the bumper reaches
+        // the edge until the tailgate is past it (a 1 s stop is too short to board from a standstill)
+        const v0 = Math.max(0, car.speed());
+        const reach = (dist) => {
+          const tAcc = Math.max(0, (BOARD - v0) / 4);
+          const dAcc = v0 * tAcc + 2 * tAcc * tAcc;
+          return dist <= dAcc ? (-v0 + Math.sqrt(v0 * v0 + 8 * Math.max(0, dist))) / 4 : tAcc + (dist - dAcc) / BOARD;
+        };
+        if (!committed.has(f)) {
+          const [t0, t1] = [reach(nose), reach(nose + 4.6)];
+          let ok = true;
+          for (let k = 0; k <= 8 && ok; k++) ok = Math.abs(ferryLz(d, now + t0 + ((t1 - t0) * k) / 8) - near) < 0.25;
+          if (ok) committed.add(f);
+        }
+        if (committed.has(f)) target = BOARD;
+        else target = nose > 4 ? Math.min(target, 3) : 0;
       }
     }
     for (const g of gates) {

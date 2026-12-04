@@ -37,6 +37,7 @@ export const LEVEL = {
   gradeMax: 0.15,
   steepMax: 0.53, // the steep slope obstacle (spec §23: up to 50%, with the generator's 3% margin)
   minRadius: 11, // geometry sanity limit (the truck itself turns on ≈4.6 m)
+  tightRadius: 7, // the narrow bridge's S (points marked tight) may turn this tight (spec §25)
   minWidth: 3.5,
   maxGap: 10,
   routeClearance: 8, // m between the edges of neighbouring routes (room for both ridges)
@@ -51,7 +52,8 @@ export const LEVEL = {
   // banks: some stretches run between hillsides instead of on a ridge (spec §12)
   bankShare: 0, // noise threshold: 0 ≈ half the map in bank mode
   bankModeScale: 200, // m, size of ridge / bank regions
-  bankEdge: 0, // m past the trail half-width before a bank starts (spec §24: it rises from the edge)
+  bankEdge: 0.3, // m past the trail half-width before a bank starts: just enough that the 1 m terrain grid,
+  // interpolating the rounded foot, never lifts the trail's own edge (the view covers this strip in road colour)
   bankRound: 0.8, // m: the foot of a bank curves up from the trail over twice this (no flat, sunken shoulder)
   bankSlope: 2.0, // ≈63°: not climbable even at 45° to it (≈55° along the path); 0.9 head-on is climbable
   bankHeight: 5.5,

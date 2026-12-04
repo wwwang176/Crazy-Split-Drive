@@ -41,7 +41,8 @@ export function validateLevel(level, { terrain = true } = {}) {
           if (grade > max + 1e-6) err(`${rt}: grade ${grade.toFixed(3)} at s ${p.s.toFixed(0)}`);
           if (i >= 2 && i < seg.length - 1) {
             const R = radius(seg[i - 2], q, p);
-            if (R < LEVEL.minRadius) err(`${rt}: radius ${R.toFixed(1)} at s ${p.s.toFixed(0)}`);
+            const lim = seg[i - 2].tight && q.tight && p.tight ? LEVEL.tightRadius : LEVEL.minRadius;
+            if (R < lim) err(`${rt}: radius ${R.toFixed(1)} at s ${p.s.toFixed(0)}`);
           }
         }
       }

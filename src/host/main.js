@@ -336,6 +336,8 @@ function frame(t) {
     interp.setAlpha(game.running ? stepper.alpha() : 1);
     const pose = (b) => interp.pose(b);
     game.carView.sync(game.car, pose);
+    // lamps show who is pressing what (spec §30): brake, reverse gear, the turn signals
+    game.carView.lights({ brake: controls.brake, reverse: game.car.dt.gear === 'R', left: controls.left, right: controls.right }, now);
     game.cargoView.sync(pose);
     game.level.syncView(pose);
     marks.update(dt);

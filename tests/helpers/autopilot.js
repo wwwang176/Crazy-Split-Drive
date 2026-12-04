@@ -1,5 +1,5 @@
 import { createCar, createWorld } from '../../src/host/game/vehicle.js';
-import { cannonballX, createLevelPhysics, ferryLz, pileLift, spinnerAngle } from '../../src/host/game/levelPhysics.js';
+import { cannonballX, createLevelPhysics, elevatorTop, ferryLz, pileLift, seesawTilt, spinnerAngle } from '../../src/host/game/levelPhysics.js';
 import { FERRY } from '../../shared/level/obstacles.js';
 import { toLocal, toWorld } from '../../shared/level/generate.js';
 
@@ -44,6 +44,14 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
   const [elevators, gates, sweepers, pendulums, spinners, cannonballs] = ['elevator', 'gate', 'sweeper', 'pendulum', 'spinner', 'cannonball'].map(objs);
   const slaloms = level.objects.filter((o) => o.kind === 'slalom' && ids.includes(o.route));
   const turntables = objs('turntable');
+  // boost pads with another obstacle close behind: roll onto them slowly, so the shove can be braked off in time
+  const routeOf = (id) => level.sections.flatMap((x) => x.routes).find((r) => r.id === id);
+  const tightBoosts = level.objects.filter((o) => {
+    if (o.kind !== 'boost' || !ids.includes(o.route)) return false;
+    const r = routeOf(o.route);
+    return (r?.spans ?? []).some(([a], k) => r.pieces[k] !== 'boost' && a > o.s && a < o.s + 45);
+  });
+  const seesaws = objs('seesaw');
   const pileFields = objs('piles');
   const PILE_LANE = 0.775; // between two columns: the truck spans exactly two piles
   const narrows = level.objects.filter((o) => (o.kind === 'ferry' || o.kind === 'rails') && ids.includes(o.route));
@@ -126,8 +134,11 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
       if (m.route !== here.route || path[j].route !== here.route) continue;
       const end = m.lead * 2 + (m.rows - 1) * m.gap;
       if (path[j].s < m.s - 12 || path[j].s > m.s + end) continue;
-      const lp = toLocal(m.x, m.z, m.yaw, tgt.x, tgt.z);
-      tgt = toWorld(m.x, m.z, m.yaw, slalomX(m, lp.lz), lp.lz);
+      // offset across the trail at the aim point (the slalom may lie on a curve)
+      const [a, b] = [path[Math.max(0, j - 1)], path[Math.min(path.length - 1, j + 1)]];
+      const hj = Math.atan2(b.x - a.x, b.z - a.z);
+      const off = slalomX(m, path[j].s - m.s);
+      tgt = { x: path[j].x + Math.cos(hj) * off, z: path[j].z - Math.sin(hj) * off };
     }
     let err = Math.atan2(tgt.x - p.x, tgt.z - p.z) - car.yaw();
     if (narrowAhead && (here.w ?? 8) < 6 && i + 1 < path.length && path[i + 1].route === here.route) {
@@ -156,9 +167,55 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
       if (turn > 1.6) target = Math.min(target, 3);
     }
     for (const g of gaps) if (g.route === here.route && sNow > g.from - 45 && sNow < g.to) target = 15;
-    for (const e of elevators) {
-      const d = e.def;
-      if (onMine(e) && sNow > d.s - d.len / 2 - 15 && sNow < d.s + d.len / 2 && e.state !== 'up') target = sNow > d.s - 2 ? 0 : 3;
+    // seconds to cover `dist` m from the current speed, accelerating (≈4 m/s²) up to boarding speed
+    const v0 = Math.max(0, car.speed());
+    const reach = (dist) => {
+      const tAcc = Math.max(0, (BOARD - v0) / 4);
+      const dAcc = v0 * tAcc + 2 * tAcc * tAcc;
+      return dist <= dAcc ? (-v0 + Math.sqrt(v0 * v0 + 8 * Math.max(0, dist))) / 4 : tAcc + (dist - dAcc) / BOARD;
+    };
+    /** true if ready(dt) holds all the way from when the bumper reaches the edge (`nose` m ahead) until the tailgate is past it */
+    const holds = (nose, ready, extra = 0) => {
+      const [t0, t1] = [reach(nose), reach(nose + 4.6 + extra)];
+      for (let k = 0; k <= 8; k++) if (!ready(t0 + ((t1 - t0) * k) / 8)) return false;
+      return true;
+    };
+    const now = phys.time();
+    // timed floors (spec §26): wait short of it, roll on while it sits at this end, stop on it, and drive off
+    // as it arrives at the other end (it only waits there a moment)
+    const floors = [
+      ...elevators.map((o) => ({
+        o,
+        atStart: (dt) => elevatorTop(o.def, now + dt) < o.def.y + 0.04,
+        atEnd: (dt) => elevatorTop(o.def, now + dt) > o.def.y1 - 0.12,
+        aboard: (lc) => p.y > o.top - 0.6,
+        stop: o.def.len / 2 - 0.3 - 2.1, // bumper just short of the far end
+      })),
+      ...seesaws.map((o) => ({
+        o,
+        atStart: (dt) => seesawTilt(o.def, now + dt) < -o.def.angle + 0.01,
+        atEnd: (dt) => seesawTilt(o.def, now + dt) > 0,
+        aboard: () => true,
+        stop: 2,
+      })),
+    ];
+    for (const f of floors) {
+      const d = f.o.def;
+      if (!onMine(f.o)) continue;
+      const lc = toLocal(d.x, d.z, d.yaw, p.x, p.z);
+      if (lc.lz < -d.len / 2 - 16 || lc.lz > d.len / 2 + 2 || Math.abs(lc.lx) > 6) continue;
+      if (lc.lz < -d.len / 2 + 1.7) {
+        const nose = -d.len / 2 - (lc.lz + 2.1);
+        if (!committed.has(f.o) && holds(Math.max(0, nose), f.atStart)) committed.add(f.o);
+        if (committed.has(f.o)) target = BOARD;
+        else target = nose > 4 ? Math.min(target, 3) : 0;
+      } else if (lc.lz < d.len / 2 && f.aboard(lc)) {
+        committed.delete(f.o);
+        // go once it will be at the far end for the time it takes to roll off
+        const off = d.len / 2 + 1.7 - lc.lz;
+        const go = f.atEnd(0.3) && holds(0, (dt) => f.atEnd(dt + 0.3), off - 4.6);
+        target = go ? 4 : lc.lz < f.stop - 0.4 ? 1.5 : 0;
+      }
     }
     let vBase = 0; // the speed of the floor under the truck (a moving ferry deck): speeds are kept relative to it
     for (const f of ferries) {
@@ -170,7 +227,6 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
       if (lc.lz < -d.len / 2 - 14 || lc.lz > d.len / 2 + 1 || Math.abs(lc.lx) > 6) continue;
       const near = -d.len / 2 + FERRY.gap + d.deck / 2;
       const far = d.len / 2 - FERRY.gap - d.deck / 2;
-      const now = phys.time();
       const at = (end, dt) => Math.abs(ferryLz(d, now + dt) - end) < 0.05;
       const onDeck = Math.abs(lc.lz - f.lz) < d.deck / 2 + 0.2 && p.y > d.y - 0.5;
       if (onDeck && lc.lz > -d.len / 2 + 0.5) {
@@ -182,12 +238,6 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
         const nose = -d.len / 2 - (lc.lz + 2.1); // m from the bumper to the pit edge
         // roll on at boarding speed: commit only if the deck sits at this bank from when the bumper reaches
         // the edge until the tailgate is past it (a 1 s stop is too short to board from a standstill)
-        const v0 = Math.max(0, car.speed());
-        const reach = (dist) => {
-          const tAcc = Math.max(0, (BOARD - v0) / 4);
-          const dAcc = v0 * tAcc + 2 * tAcc * tAcc;
-          return dist <= dAcc ? (-v0 + Math.sqrt(v0 * v0 + 8 * Math.max(0, dist))) / 4 : tAcc + (dist - dAcc) / BOARD;
-        };
         if (!committed.has(f)) {
           const [t0, t1] = [reach(nose), reach(nose + 4.6)];
           let ok = true;
@@ -228,7 +278,6 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
       if ((clear && enter < 2) || d.s - d.radius - 3 - sNow < 0) committed.add(o);
       else if (!clear) target = sNow > d.s - 10 ? 0 : 4;
     }
-    const v0 = Math.max(0, car.speed());
     const tAt = (dist) => {
       if (dist <= 0) return 0;
       const tCap = Math.max(0, (8 - v0) / 4);
@@ -301,6 +350,7 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
     if (careful(piece) || careful(pieceAt(here.route, sNow)) || careful(pieceAt(here.route, sNow + 12))) target = Math.min(target, 3);
     if (piece === 'crates' || pieceAt(here.route, sNow) === 'crates') target = Math.max(target, 10);
     if (piece === 'slalom' || pieceAt(here.route, sNow) === 'slalom') target = Math.min(target, 4.5);
+    for (const b of tightBoosts) if (b.route === here.route && sNow > b.s - 14 && sNow < b.s) target = Math.min(target, 1.5);
     if (arriving) target = Math.min(target, 3.5);
     const v = car.speed() - vBase;
     if (v < target - 0.5) c.throttle = true;

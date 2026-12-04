@@ -15,6 +15,9 @@ const S = LEVEL.sample;
 export const FERRY = { w: 5.2, deck: 6.5, gap: 0.1, speed: 2.4, dwell: 1 };
 /** Narrow bridge S: radius of its arcs (m) and how far each first/last arc turns (degrees). */
 export const BRIDGE = { radius: [8, 9.5], turn: [28, 36] };
+/** Elevator and seesaw run on their own clock (spec §26): stop at each end (s), move between (s). */
+export const ELEVATOR = { dwell: 1, travel: 3 };
+export const SEESAW = { dwell: 2, travel: 1.5 };
 export const BOOST = { padLen: 4, kick: 14, maxSpeed: 24 };
 export const smooth = (t) => t * t * (3 - 2 * t);
 
@@ -250,8 +253,8 @@ export const OBSTACLES = {
   },
 
   elevator: {
-    params: (rng, ext) => ({ height: ext === 'max' ? 4.5 : ext === 'min' ? 3 : rng.range(3, 4.5) }),
-    build({ height: H }) {
+    params: (rng, ext) => ({ height: ext === 'max' ? 4.5 : ext === 'min' ? 3 : rng.range(3, 4.5), phase: rng.next() }),
+    build({ height: H, phase }) {
       // shortened (spec §23) so it finds room on more straights
       const lead = 5;
       const plat = 8;
@@ -266,7 +269,7 @@ export const OBSTACLES = {
           [...straight(z2, z2 + top, H).slice(0, -1), ...run(z2 + top, z2 + top + down, (t) => ({ y: H * (1 - smooth(t)), steep: true }))],
         ],
         objects: [
-          { kind: 'elevator', z: (z1 + z2) / 2, x: 0, y: 0, y1: H, len: plat, w: W + 1 },
+          { kind: 'elevator', z: (z1 + z2) / 2, x: 0, y: 0, y1: H, len: plat, w: W + 1, ...ELEVATOR, phase },
           { kind: 'wall', z: z2 + 0.6, x: 0, y: H / 2 - 0.6, hx: W / 2 + 1, hy: H / 2 + 0.55, hz: 0.6 },
         ],
         platform: true,
@@ -277,8 +280,8 @@ export const OBSTACLES = {
   },
 
   seesaw: {
-    params: () => ({}),
-    build() {
+    params: (rng) => ({ phase: rng.next() }),
+    build({ phase }) {
       const lead = 5; // shortened (spec §23) so it finds room on more straights
       const len = 14;
       const angle = 0.18;
@@ -289,7 +292,7 @@ export const OBSTACLES = {
       return {
         length: L,
         segments: [straight(0, z1), straight(z2, L)],
-        objects: [{ kind: 'seesaw', z: (z1 + z2) / 2, x: 0, y: lift, len, w: 6.5, angle }],
+        objects: [{ kind: 'seesaw', z: (z1 + z2) / 2, x: 0, y: lift, len, w: 6.5, angle, ...SEESAW, phase }],
         platform: true,
         envelope: W / 2,
         iconAt: (z1 + z2) / 2,
@@ -399,7 +402,7 @@ export const OBSTACLES = {
     params: (rng, ext) => ({
       length: ext === 'min' ? 18 : ext === 'max' ? 30 : rng.range(18, 30),
       side: rng.chance(0.5) ? 1 : -1,
-      strength: ext === 'min' ? 1.2 : ext === 'max' ? 1.8 : rng.range(1.2, 1.8),
+      strength: ext === 'min' ? 2.2 : ext === 'max' ? 3.2 : rng.range(2.2, 3.2),
     }),
     build({ length: L, side, strength }) {
       return {

@@ -11,8 +11,10 @@ beforeAll(async () => {
 const SEEDS = [104729, 209458, 314187, 418916, 523645, 628374];
 
 // A jump straight out of mud or ice cannot be flown (no speed): players pick another route there, or back up
-// for a run-up (spec §23). The scripted team cannot back up, so it takes another route.
-const SLOW = new Set(['mud', 'ice']);
+// for a run-up (spec §23). A boost pad just before one (on a curve it can throw the truck off) leaves the
+// same trap after a reset: the truck lands 2 m before the ramp. The scripted team cannot back up, so it
+// takes another route.
+const SLOW = new Set(['mud', 'ice', 'boost']);
 const trapped = (r) =>
   r.pieces.some((t, k) => t === 'jump' && k > 0 && SLOW.has(r.pieces[k - 1]) && r.spans[k][0] - r.spans[k - 1][1] < 25);
 const choose = (lvl, side) => (s, n) => {

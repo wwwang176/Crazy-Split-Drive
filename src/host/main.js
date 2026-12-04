@@ -7,6 +7,7 @@ import { InputBoard } from './inputs.js';
 import { drawTacho } from './hud.js';
 import { createAudio } from './audio.js';
 import { createScene } from './game/scene.js';
+import { createTyreMarks } from './game/tyreMarks.js';
 import { createCarView, createCargoView } from './game/carView.js';
 import { createCargo } from './game/cargo.js';
 import { createCar, createWorld, fixedStepper } from './game/vehicle.js';
@@ -54,6 +55,7 @@ const saved = storage('csd.host');
 const audio = createAudio();
 const inputs = new InputBoard();
 const gfx = createScene(document.getElementById('scene'));
+const marks = createTyreMarks(gfx.scene);
 const stepper = fixedStepper(1 / 60);
 const interp = createInterpolator();
 // debug: ?debug&types=twinRails,seesaw puts just these obstacles on every route
@@ -171,6 +173,7 @@ async function startLevel(run) {
   if (game.key !== key) return; // a newer level was asked for meanwhile
   run = view?.run && `${view.run.levelNo}:${view.run.seed}` === key ? view.run : run; // the latest state
   game.world = createWorld(RAPIER);
+  marks.clear();
   game.level = buildLevelFor(RAPIER, game.world, gfx.scene, run.seed, pre);
   if (DEBUG) console.info(`level ${key}: waited ${Math.round(t1 - t0)} ms for the worker, built in ${Math.round(performance.now() - t1)} ms`);
   game.loading = false;
@@ -223,6 +226,7 @@ function doReset(text) {
   const sp = game.level.resetPose(game.checkpoint);
   const aboard = game.cargo.onBoard(); // boxes that fell out stay where they are
   game.car.place(sp.pos, sp.yaw);
+  marks.cut();
   game.cargo.stack(aboard);
   interp.capture(movingBodies()); // no blending across the teleport
   game.fallSince = 0;
@@ -267,6 +271,7 @@ function frame(t) {
         for (const e of events) if (e === 'grind') onGrind();
         game.level.update(h, game.car);
         game.world.step();
+        marks.record(game.car, game.level.surfaceOf);
         game.level.track(game.car.position(), h, game.car.yaw(), game.car.speed());
       });
       game.elapsedMs += dt * 1000;
@@ -279,6 +284,7 @@ function frame(t) {
     game.carView.sync(game.car, pose);
     game.cargoView.sync(pose);
     game.level.syncView(pose);
+    marks.update(dt);
     const p = game.car.position();
     const drawn = pose(game.car.body); // the camera follows the car as drawn, not the raw physics pose
     gfx.follow(drawn.p, yawOf(drawn.q), dt);

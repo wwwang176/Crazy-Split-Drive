@@ -92,7 +92,7 @@ export function createLevelPhysics(R, world, level, opts = {}) {
     } else if (def.kind === 'elevator') {
       const body = kin(def, 0, -0.5, 0);
       world.createCollider(R.ColliderDesc.cuboid(def.w / 2, 0.5, def.len / 2).setFriction(0.9), body);
-      objects.push({ kind: 'elevator', def, body, shape: { type: 'box', hx: def.w / 2, hy: 0.5, hz: def.len / 2 }, state: 'down', top: def.y, still: 0, away: 0 });
+      objects.push({ kind: 'elevator', def, body, shape: { type: 'box', hx: def.w / 2, hy: 0.5, hz: def.len / 2 }, top: elevatorTop(def, 0) });
     } else if (def.kind === 'wall') {
       fixedBox(def, def.hx, def.hy, def.hz, 0, def.y, 0);
       objects.push({ kind: 'wall', def, body: null, shape: { type: 'box', hx: def.hx, hy: def.hy, hz: def.hz } });
@@ -153,28 +153,16 @@ export function createLevelPhysics(R, world, level, opts = {}) {
       });
       objects.push({ kind: 'piles', def, body: null, bodies, shape: { type: 'none' }, lifts: def.piles.map(() => 0) });
     } else if (def.kind === 'seesaw') {
-      // plain physics (spec §17): a plank on a hinge. It is a little heavier toward the entry end, so it
-      // rests with that end down, tips over under the truck's weight, and swings back once the truck is off
-      const w = toWorld(def.x, def.z, def.yaw ?? 0, 0, 0);
-      const pivot = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(w.x, def.y, w.z).setRotation(yawQ(def.yaw ?? 0)));
-      const body = world.createRigidBody(
-        R.RigidBodyDesc.dynamic()
-          .setTranslation(w.x, def.y, w.z)
-          .setRotation(yawQ(def.yaw ?? 0)) // built flat: the hinge's two frames must agree; gravity tips it
-          .setAngularDamping(0.3)
-          .setCanSleep(false),
-      );
-      const m = 260;
+      // a plank on a pivot that tips by itself on a clock (spec §26): entry end down for a moment, over to
+      // the exit end, a moment there, back. Whatever is on it rides it (a kinematic floor)
       const [hx, hy, hz] = [def.w / 2, 0.06, def.len / 2]; // thin: its end lies almost flush with the trail when down
-      world.createCollider(
-        R.ColliderDesc.cuboid(hx, hy, hz)
-          .setTranslation(0, -hy, 0)
-          .setFriction(0.9)
-          .setMassProperties(m, { x: 0, y: -hy, z: -1.5 }, { x: (m * (4 * hy * hy + 4 * hz * hz)) / 12, y: (m * (4 * hx * hx + 4 * hz * hz)) / 12, z: (m * (4 * hx * hx + 4 * hy * hy)) / 12 }, { x: 0, y: 0, z: 0, w: 1 }),
-        body,
+      const w = toWorld(def.x, def.z, def.yaw ?? 0, 0, 0);
+      const body = world.createRigidBody(
+        R.RigidBodyDesc.kinematicPositionBased()
+          .setTranslation(w.x, def.y, w.z)
+          .setRotation(qmul(yawQ(def.yaw ?? 0), rotX(seesawTilt(def, 0)))),
       );
-      const hinge = world.createImpulseJoint(R.JointData.revolute({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }), pivot, body, true);
-      hinge.setLimits(-def.angle, def.angle);
+      world.createCollider(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(0, -hy, 0).setFriction(0.9), body);
       objects.push({ kind: 'seesaw', def, body, shape: { type: 'box', hx, hy, hz, oy: -hy } });
     }
   }
@@ -379,6 +367,27 @@ export function ferryLz(d, t) {
   return far - (far - near) * ease((u - 2 * d.dwell - d.travel) / d.travel);
 }
 
+/** 0 → 1 → 0 on a clock: `dwell` s at 0, eased `travel` s across, `dwell` s at 1, back (elevator, seesaw). */
+function shuttle(d, t) {
+  const cycle = 2 * (d.dwell + d.travel);
+  const u = ((((t / cycle + d.phase) % 1) + 1) % 1) * cycle;
+  const ease = (x) => x * x * (3 - 2 * x);
+  if (u < d.dwell) return 0;
+  if (u < d.dwell + d.travel) return ease((u - d.dwell) / d.travel);
+  if (u < 2 * d.dwell + d.travel) return 1;
+  return 1 - ease((u - 2 * d.dwell - d.travel) / d.travel);
+}
+
+/** Height of the elevator's floor at time t: waits at the bottom, rises, waits at the top, comes down. */
+export function elevatorTop(d, t) {
+  return d.y + (d.y1 - d.y) * shuttle(d, t);
+}
+
+/** Seesaw tilt (rad about its local x) at time t: −angle = entry end down, +angle = exit end down. */
+export function seesawTilt(d, t) {
+  return d.angle * (2 * shuttle(d, t) - 1);
+}
+
 // the bar's underside rests this high above the trail when it pins a truck: the cab top stands
 // 2.07 m up at rest, so the springs get pressed 0.3 m
 const GATE_PIN_LIFT = 1.77;
@@ -492,21 +501,12 @@ function stepObject(o, t, dt, car, speed, world, truck) {
     o.body.setNextKinematicTranslation(at(d.arm * Math.sin(phi), d.pivotH - d.arm * Math.cos(phi), 0));
     o.phi = phi;
   } else if (o.kind === 'elevator') {
-    const on = loc && Math.abs(loc.lx) < d.w / 2 && Math.abs(loc.lz) < d.len / 2 - 0.5 && car.y > o.top - 0.5 && car.y < o.top + 3;
-    o.still = on && speed < 1.2 ? o.still + dt : 0;
-    o.away = on ? 0 : o.away + dt;
-    const speedUp = (d.y1 - d.y) / 3;
-    if (o.state === 'down' && o.still > 0.8) o.state = 'rising';
-    if (o.state === 'rising') {
-      o.top = Math.min(d.y1, o.top + speedUp * dt);
-      if (o.top >= d.y1) o.state = 'up';
-    }
-    if (o.state === 'up' && o.away > 2.5) o.state = 'lowering';
-    if (o.state === 'lowering') {
-      o.top = Math.max(d.y, o.top - speedUp * dt);
-      if (o.top <= d.y) o.state = 'down';
-    }
+    // on its own clock (spec §26): a truck aboard rides it up; one that is late misses it
+    o.top = elevatorTop(d, t + dt);
     o.body.setNextKinematicTranslation({ ...at(0, 0, 0), y: o.top - 0.5 });
+  } else if (o.kind === 'seesaw') {
+    o.tilt = seesawTilt(d, t + dt);
+    o.body.setNextKinematicRotation(qmul(yawQ(h), rotX(o.tilt)));
   } else if (o.kind === 'turntable') {
     const turn = turntableAngle(d, t + dt) - turntableAngle(d, t);
     o.body.setNextKinematicRotation(yawQ(h + turntableAngle(d, t + dt)));

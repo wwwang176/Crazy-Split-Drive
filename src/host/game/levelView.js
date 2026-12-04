@@ -142,7 +142,7 @@ export function createLevelView(scene, level, phys) {
   const onTop = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 };
   const deckMat = new THREE.MeshStandardMaterial({ map: planks(), roughness: 1, ...onTop });
   const puddleGeo = new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2);
-  const puddleMat = new THREE.MeshStandardMaterial({ color: 0x4f3826, roughness: 0.25, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const puddleMat = new THREE.MeshStandardMaterial({ color: 0x9a8364, roughness: 0.25, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const beamMat = new THREE.MeshStandardMaterial({ color: 0x8a6c50, roughness: 1 });
   const moundMat = new THREE.MeshStandardMaterial({ map: dirt(), roughness: 1, flatShading: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const moundSide = new THREE.MeshStandardMaterial({ color: 0xa8916f, roughness: 1, flatShading: true });
@@ -542,7 +542,7 @@ export function createLevelView(scene, level, phys) {
     return c;
   };
   const dirtCol = new THREE.Color(0xc8bb9f); // soft, greyish dirt that sits quietly in the landscape
-  const mudCol = new THREE.Color(0x7d5c3e); // wet, dark brown
+  const mudCol = new THREE.Color(0xb09c7b); // a little darker and browner than the dirt (spec §26)
   for (let r = 0; r < t.rows; r++) {
     for (let k = 0; k < t.cols; k++) {
       const i = r * t.cols + k;

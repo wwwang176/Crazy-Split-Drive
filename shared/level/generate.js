@@ -321,7 +321,7 @@ const CROSS_CLEAR = 9; // m of plain trail either side of a crossing
 const PIECE_CLEAR = 4; // m between an obstacle's envelope and another trail
 /** Obstacles that can come as a tight run of two or three of the same kind. */
 /** Pieces that can bend round a curve (one stretch of road, nothing that needs a straight line). */
-const CURVES = new Set(['timedGate', 'pendulum', 'cannons', 'crates', 'moguls', 'steepSlope', 'spinner', 'sweeper', 'narrowBridge', 'mud']); // not wind: its blowing zone is a straight box // not ice: with almost no grip a truck cannot follow a curve
+const CURVES = new Set(['timedGate', 'pendulum', 'cannons', 'crates', 'moguls', 'steepSlope', 'spinner', 'sweeper', 'narrowBridge', 'mud', 'turntable', 'ice', 'boost', 'slalom']); // not wind: its blowing zone is a straight box
 /** Pieces whose sideways wiggle is dropped when they go on a curve. */
 const FLATTEN = new Set(['narrowBridge', 'mud']);
 const CLUSTERS = new Set(OBSTACLE_TYPES.filter((t) => t !== 'elevator' && t !== 'steepSlope')); // too long to repeat
@@ -818,10 +818,10 @@ function gradesOk(seg) {
  * over 100 levels and adjusted twice: placed shares come out within about ±30% of even.
  */
 const DEAL_WEIGHT = {
-  timedGate: 0.41, boost: 0.55, crates: 0.58, pendulum: 0.63, mud: 0.85, spinner: 0.74, narrowBridge: 1.1,
-  moguls: 0.79, cannons: 0.85, sweeper: 1.07, turntable: 1.9, ferry: 1.39, ice: 1.41, twinRails: 1.42,
-  seesaw: 1.48, piles: 1.51, elevator: 1.59, wind: 1.67, slalom: 1.75, sCurve: 1.87, steepSlope: 1.0,
-  jump: 2.19,
+  timedGate: 0.31, boost: 0.28, crates: 0.69, pendulum: 0.68, mud: 1.06, spinner: 1.03, narrowBridge: 1.49,
+  moguls: 1.12, cannons: 1.11, sweeper: 1.52, turntable: 1.19, ferry: 1.46, ice: 1.08, twinRails: 1.52,
+  seesaw: 2.04, piles: 1.48, elevator: 1.78, wind: 1.59, slalom: 1.48, sCurve: 1.79, steepSlope: 1.39,
+  jump: 2.13,
 };
 const DEAL = OBSTACLE_TYPES.flatMap((t) => Array(Math.max(1, Math.round((DEAL_WEIGHT[t] ?? 1) * 4))).fill(t));
 

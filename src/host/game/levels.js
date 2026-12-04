@@ -19,6 +19,8 @@ export function buildLevelFor(R, world, scene, seed, pre = null) {
     isFallen: phys.isFallen,
     gripFor: phys.gripFor,
     dragFor: phys.dragFor,
+    /** 'mud' | 'ice' | null: what a wheel's ground leaves marks in */
+    surfaceOf: (col) => (phys.dragFor(col) > 0 ? 'mud' : phys.gripFor(col) < 1 ? 'ice' : null),
     update: (dt, car) => phys.update(dt, car),
     track: (pos, dt, heading, speed) => phys.track(pos, dt, heading, speed),
     resetPose: (cp) => phys.resetPose(cp),

@@ -30,7 +30,8 @@ function tryShift(st, dir, inp, T, events) {
 
 /**
  * Advance the gearbox by dt seconds. Mutates st.
- * inp: {throttle, brake, clutch: bool, shiftUp, shiftDown: count, speed: signed forward m/s, clutchRequired}
+ * inp: {throttle, brake, clutch: bool, shiftUp, shiftDown: count, speed: signed forward m/s, clutchRequired,
+ *       airborne: all four wheels off the ground}
  * Returns {driveForce (N, signed along car forward), brakeForce, events: ('shift'|'grind')[]}
  */
 export function stepDrivetrain(st, inp, dt, T = TUNING) {
@@ -47,6 +48,13 @@ export function stepDrivetrain(st, inp, dt, T = TUNING) {
   if (!st.engaged) {
     const target = st.throttle > 0 ? T.redlineRpm : T.idleRpm;
     st.rpm += (target - st.rpm) * Math.min(1, dt * T.freeRevRate);
+  } else if (inp.airborne) {
+    // all four wheels off the ground (spec §31): the engine lets go of them, as in the reference game. Off the
+    // throttle its revs wind down to the idle; on it they run up as if the clutch were in. No drive: nothing to push.
+    if (st.throttle > 0) {
+      st.rpm += (T.redlineRpm - st.rpm) * Math.min(1, dt * T.freeRevRate);
+      st.limiter = st.rpm > T.redlineRpm - T.limiterFade;
+    } else st.rpm = Math.max(T.idleRpm, st.rpm - T.airFallRpm * dt);
   } else {
     const coupled = wheelRpm(inp.speed, T) * ratio;
     st.rpm = Math.max(T.idleRpm, coupled);

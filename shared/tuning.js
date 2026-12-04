@@ -15,6 +15,7 @@ export const TUNING = {
   shiftTime: 0.3,
   reverseShiftMaxSpeed: 0.8, // m/s; 1 ↔ R only when nearly stopped
   freeRevRate: 4, // per second, rpm chase when disengaged
+  airFallRpm: 2500, // rpm/s the revs wind down with all four wheels off the ground, off the throttle (spec §31)
   throttleRise: 0.2, // s to full throttle
   brakeForce: 30, // Rapier wheel brake
   rollingBrake: 1.5,

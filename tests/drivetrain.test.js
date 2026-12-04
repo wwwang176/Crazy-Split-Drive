@@ -91,3 +91,29 @@ test('steering ramps to full lock in ~0.35 s, cancels with both, returns to cent
   for (let t = 0; t < 0.5; t += dt) s = stepSteer(s, true, false, 30, dt);
   expect(s).toBeCloseTo(-T.steerMaxHigh);
 });
+
+// Spec §31: all four wheels off the ground, the engine lets go of them (the reference game's free revs).
+test('airborne off the throttle: the revs wind down to the idle at airFallRpm a second', () => {
+  const st = createDrivetrain();
+  st.gear = 2;
+  run(st, { speed: 12 }, 0.1); // on the ground: revs from the speed
+  const ground = st.rpm;
+  expect(ground).toBeGreaterThan(5000);
+  run(st, { speed: 12, airborne: true }, 1);
+  expect(st.rpm).toBeCloseTo(ground - T.airFallRpm, -2);
+  expect(run(st, { speed: 12, airborne: true }, 0.1).driveForce).toBe(0);
+  run(st, { speed: 12, airborne: true }, 5);
+  expect(st.rpm).toBe(T.idleRpm);
+  run(st, { speed: 12 }, dt); // landed: back on the wheels at once
+  expect(st.rpm).toBeCloseTo(ground, 0);
+});
+
+test('airborne on the throttle: the revs run up toward the redline', () => {
+  const st = createDrivetrain();
+  st.gear = 3;
+  run(st, { speed: 8 }, 0.1);
+  const ground = st.rpm;
+  run(st, { speed: 8, airborne: true, throttle: true }, 1);
+  expect(st.rpm).toBeGreaterThan(ground + 1500);
+  expect(st.rpm).toBeLessThanOrEqual(T.redlineRpm);
+});

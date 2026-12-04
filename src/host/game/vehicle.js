@@ -85,9 +85,10 @@ export function createCar(R, world, { pos = { x: 0, y: 1, z: 0 }, yaw = 0 } = {}
     update(dt, controls, shifts = { up: 0, down: 0 }, clutchRequired = false) {
       const speed = car.speed();
       car.steer = stepSteer(car.steer, controls.left, controls.right, speed, dt);
+      const airborne = [0, 1, 2, 3].every((i) => !vehicle.wheelIsInContact(i)); // as of the last step
       const out = stepDrivetrain(
         car.dt,
-        { ...controls, shiftUp: shifts.up, shiftDown: shifts.down, speed, clutchRequired },
+        { ...controls, shiftUp: shifts.up, shiftDown: shifts.down, speed, clutchRequired, airborne },
         dt,
       );
       for (let i = 0; i < 4; i++) {

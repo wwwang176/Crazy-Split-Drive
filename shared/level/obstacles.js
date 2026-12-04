@@ -67,14 +67,16 @@ export const OBSTACLES = {
       radius: ext === 'max' ? BRIDGE.radius[0] : ext === 'min' ? BRIDGE.radius[1] : rng.range(...BRIDGE.radius),
       turn: ext === 'max' ? BRIDGE.turn[1] : ext === 'min' ? BRIDGE.turn[0] : rng.range(...BRIDGE.turn),
       side: rng.chance(0.5) ? 1 : -1,
+      bend: 1, // 0 on a curve of the trail: the deck just follows the curve (same length, no S)
     }),
-    build({ width, radius: R, turn, side }) {
+    build({ width, radius: R, turn, side, bend }) {
       const taper = 4;
       // arcs turn +θ, −(θ+φ), +(θ+φ), −θ: one lobe each side, crossing the centre line at −φ in the
       // middle, where cos φ = 2 cos θ − 1 brings it back to x = 0 at the halfway point
       const th = (turn * Math.PI) / 180;
       const ph = Math.acos(2 * Math.cos(th) - 1);
-      const arcs = [[R * th, side], [R * (th + ph), -side], [R * (th + ph), side], [R * th, -side]].map(([len, sd]) => [len, sd / R]);
+      const S4 = [[R * th, side], [R * (th + ph), -side], [R * (th + ph), side], [R * th, -side]];
+      const arcs = bend ? S4.map(([len, sd]) => [len, sd / R]) : [[S4.reduce((n, [len]) => n + len, 0), 0]];
       // a point every ≤ 2 m of road, placed exactly on its arc (so the S closes back on x = 0)
       const total = arcs.reduce((n, [len]) => n + len, 0);
       const keep = Math.ceil(total / S);
@@ -87,7 +89,7 @@ export const OBSTACLES = {
           const [len, k] = arcs[ai];
           const ds = Math.min(left, len - into);
           const h1 = h + k * ds;
-          [x, z] = [x + (Math.cos(h) - Math.cos(h1)) / k, z + (Math.sin(h1) - Math.sin(h)) / k];
+          [x, z] = k ? [x + (Math.cos(h) - Math.cos(h1)) / k, z + (Math.sin(h1) - Math.sin(h)) / k] : [x + Math.sin(h) * ds, z + Math.cos(h) * ds];
           [h, into, left] = [h1, into + ds, left - ds];
           if (into >= len - 1e-9 && ai < arcs.length - 1) [ai, into] = [ai + 1, 0];
         }

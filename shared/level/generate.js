@@ -321,9 +321,9 @@ const CROSS_CLEAR = 9; // m of plain trail either side of a crossing
 const PIECE_CLEAR = 4; // m between an obstacle's envelope and another trail
 /** Obstacles that can come as a tight run of two or three of the same kind. */
 /** Pieces that can bend round a curve (one stretch of road, nothing that needs a straight line). */
-const CURVES = new Set(['timedGate', 'pendulum', 'cannons', 'crates', 'moguls', 'spinner', 'sweeper', 'mud']); // not steepSlope: 1st gear barely holds 50% while steering // not wind: its blowing zone is a straight box // not ice: with almost no grip a truck cannot follow a curve
+const CURVES = new Set(['timedGate', 'pendulum', 'cannons', 'crates', 'moguls', 'steepSlope', 'spinner', 'sweeper', 'narrowBridge', 'mud']); // not wind: its blowing zone is a straight box // not ice: with almost no grip a truck cannot follow a curve
 /** Pieces whose sideways wiggle is dropped when they go on a curve. */
-const FLATTEN = new Set(['mud']); // (the narrow bridge is its own S: straight trail only)
+const FLATTEN = new Set(['narrowBridge', 'mud']);
 const CLUSTERS = new Set(OBSTACLE_TYPES.filter((t) => t !== 'elevator' && t !== 'steepSlope')); // too long to repeat
 function furnish(rng, tr, trails, wanted, opts, routeId, A, prevNear = [], usage = new Map()) {
   const others = [...trails.filter((o) => o !== tr).flatMap((o) => o.segments.flat()), ...prevNear];
@@ -371,7 +371,7 @@ function furnish(rng, tr, trails, wanted, opts, routeId, A, prevNear = [], usage
     const n = !opts.types && CLUSTERS.has(type) ? rng.pick(LEVEL.runSizes) : 1;
     const pieces = Array.from({ length: n }, () => buildPiece(type, rng, opts.extreme));
     const gaps = Array.from({ length: n }, () => rng.range(...LEVEL.clusterGap));
-    // mud loses its wiggle on a curve (the curve is the wiggle)
+    // the narrow bridge and mud lose their wiggle on a curve (the curve is the wiggle)
     const flat = FLATTEN.has(type) ? Array.from({ length: n }, () => buildPiece(type, rng, opts.extreme, { bend: 0 })) : null;
     for (let size = n; size >= 1 && !tryPlace(pieces.slice(0, size), gaps, flat?.slice(0, size)); size--);
     if (need < before) placedTypes.add(type);
@@ -818,9 +818,9 @@ function gradesOk(seg) {
  * over 100 levels and adjusted twice: placed shares come out within about ±30% of even.
  */
 const DEAL_WEIGHT = {
-  timedGate: 0.41, boost: 0.55, crates: 0.58, pendulum: 0.63, mud: 0.85, spinner: 0.74, narrowBridge: 2.3,
+  timedGate: 0.41, boost: 0.55, crates: 0.58, pendulum: 0.63, mud: 0.85, spinner: 0.74, narrowBridge: 1.1,
   moguls: 0.79, cannons: 0.85, sweeper: 1.07, turntable: 1.9, ferry: 1.39, ice: 1.41, twinRails: 1.42,
-  seesaw: 1.48, piles: 1.51, elevator: 1.59, wind: 1.67, slalom: 1.75, sCurve: 1.87, steepSlope: 2.2,
+  seesaw: 1.48, piles: 1.51, elevator: 1.59, wind: 1.67, slalom: 1.75, sCurve: 1.87, steepSlope: 1.0,
   jump: 2.19,
 };
 const DEAL = OBSTACLE_TYPES.flatMap((t) => Array(Math.max(1, Math.round((DEAL_WEIGHT[t] ?? 1) * 4))).fill(t));

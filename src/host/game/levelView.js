@@ -271,17 +271,31 @@ export function createLevelView(scene, level, phys) {
   };
   const postMat = new THREE.MeshStandardMaterial({ color: 0x8a6c50, roughness: 1, flatShading: true });
   const specials = []; // per-frame updates for things that are not a single mirrored body
+  // the lowest ground round (x, z) out to r: posts and walls reach down into it, so none hangs over a pit
+  const floorUnder = (x, z, r = 0.5) => Math.min(t.heightAt(x, z), t.heightAt(x + r, z), t.heightAt(x - r, z), t.heightAt(x, z + r), t.heightAt(x, z - r)) - 0.4;
   for (const o of phys.objects) {
     const sh = o.shape;
     if (sh.type === 'none') {
       buildSpecial(o);
       continue;
     }
-    const g = sh.type === 'ball' ? new THREE.IcosahedronGeometry(sh.r * 1.05, 1) : sh.type === 'cross' ? crossGeometry(sh) : new THREE.BoxGeometry(sh.hx * 2, sh.hy * 2, sh.hz * 2);
-    if (sh.oy) g.translate(0, sh.oy, 0);
-    const mesh = add(new THREE.Mesh(g, mats[o.kind] ?? mats.wall), true, true);
     const d = o.def;
     const yaw = d.yaw ?? 0;
+    let g = sh.type === 'ball' ? new THREE.IcosahedronGeometry(sh.r * 1.05, 1) : sh.type === 'cross' ? crossGeometry(sh) : new THREE.BoxGeometry(sh.hx * 2, sh.hy * 2, sh.hz * 2);
+    if (o.kind === 'wall') {
+      // a wall's face goes on down to the ground in front of it (the elevator's far side stands over its pit)
+      let floor = Infinity;
+      for (const lx of [-sh.hx, 0, sh.hx]) {
+        for (const lz of [-sh.hz, sh.hz]) {
+          const w = toWorld(d.x, d.z, yaw, lx, lz);
+          floor = Math.min(floor, floorUnder(w.x, w.z, 0.3));
+        }
+      }
+      const extra = d.y - sh.hy - floor;
+      if (extra > 0) g = new THREE.BoxGeometry(sh.hx * 2, sh.hy * 2 + extra, sh.hz * 2).translate(0, -extra / 2, 0);
+    }
+    if (sh.oy) g.translate(0, sh.oy, 0);
+    const mesh = add(new THREE.Mesh(g, mats[o.kind] ?? mats.wall), true, true);
     const place = (m, lx, y, lz) => {
       const w = toWorld(d.x, d.z, yaw, lx, lz);
       m.position.set(w.x, y, w.z);
@@ -317,7 +331,7 @@ export function createLevelView(scene, level, phys) {
       o.barrel = barrel;
     }
     if (o.kind === 'spinner') {
-      place(add(new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.9, 2.8, 10), postMat), true), 0, d.y + 1.4, 0);
+      place(add(new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 2.8, 10), postMat), true), 0, d.y + 1.4, 0);
     }
     if (o.kind === 'gate') {
       for (const sx of [-1, 1]) place(add(new THREE.Mesh(new THREE.BoxGeometry(0.6, 8, 0.6), postMat), true), sx * (d.w / 2 + 0.4), d.y + 4, 0);
@@ -330,8 +344,25 @@ export function createLevelView(scene, level, phys) {
       o.arm = arm;
     }
     if (o.kind === 'seesaw') {
-      const pivot = add(new THREE.Mesh(new THREE.CylinderGeometry(0.5, 1.2, 6, 8), postMat), true);
-      pivot.position.set(d.x, d.y - 3.3, d.z);
+      // the pivot post stands on the floor of the pit, however deep it is there
+      const top = d.y - 0.3;
+      const h = Math.max(1, top - floorUnder(d.x, d.z, 1.2));
+      const pivot = add(new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, h, 8), postMat), true);
+      pivot.position.set(d.x, top - h / 2, d.z);
+    }
+    if (o.kind === 'elevator') {
+      // a hydraulic ram under the deck: a sleeve standing in the pit, and the ram rising out of it with the deck
+      const c = toWorld(d.x, d.z, yaw, 0, 0);
+      const floor = floorUnder(c.x, c.z, 1);
+      const metal = new THREE.MeshStandardMaterial({ color: 0x8f969a, roughness: 0.5, metalness: 0.3, flatShading: true });
+      const low = d.y - 1.1; // just under the deck at its lowest
+      if (low - floor > 0.2) add(new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, low - floor, 12), postMat), true).position.set(c.x, (low + floor) / 2, c.z);
+      const ram = add(new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 1, 12).translate(0, -0.5, 0), metal), true);
+      specials.push((pose) => {
+        const under = pose(o.body).p.y - 0.5;
+        ram.position.set(c.x, under, c.z);
+        ram.scale.y = Math.max(0.01, under - floor);
+      });
     }
     if (o.body) mirrors.push({ o, mesh });
   }
@@ -390,7 +421,13 @@ export function createLevelView(scene, level, phys) {
       for (const sx of [-1, 1]) box(d.railW, 0.16, d.len + 1.2, wood, (sx * d.gauge) / 2, d.y - 0.08, 0);
       for (let z = -d.len / 2 + 1; z <= d.len / 2 - 1 + 1e-6; z += 3) {
         box(d.gauge + d.railW + 0.4, 0.14, 0.3, postMat, 0, d.y - 0.25, z);
-        for (const sx of [-1, 1]) box(0.22, 6, 0.22, postMat, sx * (d.gauge / 2 + d.railW / 2 + 0.1), d.y - 3.3, z);
+        for (const sx of [-1, 1]) {
+          // each post stands on the floor of the pit under it
+          const lx = sx * (d.gauge / 2 + d.railW / 2 + 0.1);
+          const w = at(lx, z);
+          const h = Math.max(1, d.y - 0.3 - floorUnder(w.x, w.z, 0.2));
+          box(0.22, h, 0.22, postMat, lx, d.y - 0.3 - h / 2, z);
+        }
       }
     } else if (o.kind === 'fan') {
       // a big fan on a mast facing across the trail, and streaks of wind blowing over it

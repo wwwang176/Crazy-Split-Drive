@@ -7,8 +7,11 @@ export const PLAYER_COLORS = ['#e8574a', '#4d9de0', '#5cc06b', '#f2b33d', '#a66b
 
 const ORIGIN = new THREE.Vector3(6000, 0, 6000); // far from any level, so the two never meet
 const FOG = { near: 25, far: 170 }; // close, so the ground's edge melts into the sky
-const SPACING = 1.08; // m between figures
-const ROW_Z = 3.7; // m in front of the truck's middle (its bumper is at 2.1)
+const SPACING = 1.08; // m between figures in one row
+const SPACING_2 = 1.45; // m between figures when they stand in two rows (the back row in the gaps)
+const ROW_Z = 3.9; // m in front of the truck's middle (its bumper is at 2.1): the front row
+const ROW_GAP = 1.0; // m back to the second row
+const ROW_MAX = 5; // more players than this stand in two rows
 const POP = 0.45; // s to pop up out of the ground
 // from well back with a narrow lens: the truck still fills the frame, and seven figures fit across it
 const CAM = { pos: new THREE.Vector3(1.3, 3.3, 15), look: new THREE.Vector3(0, 1.25, 1.6), fov: 40 };
@@ -165,17 +168,23 @@ export function createLobbyView(scene, labels) {
       const W = window.innerWidth;
       const H = window.innerHeight;
       camera.setViewOffset(W, H, -W / 4, 0, W, H);
+      const seated = row.filter((f) => !f.queued);
+      const queued = row.filter((f) => f.queued);
       camera.position.copy(CAM.pos).add(ORIGIN);
       camera.lookAt(CAM.look.clone().add(ORIGIN));
       camera.updateMatrixWorld();
       sun.position.set(ORIGIN.x + 30, 60, ORIGIN.z + 25);
       sun.target.position.copy(ORIGIN);
-      const seated = row.filter((f) => !f.queued);
-      const queued = row.filter((f) => f.queued);
       const v = new THREE.Vector3();
-      const place = (f, x, z) => {
+      const place = (f, tx, tz) => {
         const t = clock - f.born;
         const pop = easeOutBack(Math.min(1, t / POP));
+        // walk to the spot (a new arrival pops up on it; a change of rows glides)
+        if (f.x == null) [f.x, f.z] = [tx, tz];
+        const k = Math.min(1, dt * 5);
+        f.x += (tx - f.x) * k;
+        f.z += (tz - f.z) * k;
+        const { x, z } = f;
         f.g.position.set(x, Math.sin(clock * 3 + f.phase) * 0.025, z);
         f.g.scale.setScalar(Math.max(0.01, pop));
         // face the camera
@@ -185,17 +194,28 @@ export function createLobbyView(scene, labels) {
         f.arms[1].rotation.x = wave ? 0 : -Math.sin(clock * 2.5 + f.phase) * 0.15;
         f.arms[1].rotation.z = wave ? 2.6 + Math.sin(t * 14) * 0.35 : 0;
         f.head.rotation.z = Math.sin(clock * 1.7 + f.phase) * 0.06;
-        // the name under the feet; a waiting player's over the head (they stand behind the row)
-        v.set(x, f.queued ? 1.45 : -0.05, z).add(ORIGIN).project(camera);
+        // the name over the head; the back row's a tier higher, clear of the front row's names
+        v.set(x, f.back ? 1.85 : 1.45, z).add(ORIGIN).project(camera);
         const visible = v.z < 1 && pop > 0.6;
         f.label.style.display = visible ? '' : 'none';
-        if (visible) f.label.style.transform = `translate(${((v.x + 1) / 2) * W}px, ${((1 - v.y) / 2) * H}px) translate(-50%, ${f.queued ? 'calc(-100% - 4px)' : '4px'})`;
+        if (visible) f.label.style.transform = `translate(${((v.x + 1) / 2) * W}px, ${((1 - v.y) / 2) * H}px) translate(-50%, calc(-100% - 4px))`;
       };
+      // up to five in one row; more stand in two, the back row in the gaps of the front one
+      const front = seated.length > ROW_MAX ? Math.ceil(seated.length / 2) : seated.length;
+      const backN = seated.length - front;
+      const gap = backN ? SPACING_2 : SPACING;
+      const shift = backN && (front - backN) % 2 === 0 ? gap / 2 : 0;
       seated.forEach((f, i) => {
-        const x = (i - (seated.length - 1) / 2) * SPACING;
-        place(f, x, ROW_Z + 0.04 * x * x); // a shallow arc round the camera
+        const inFront = i < front;
+        f.back = !inFront;
+        const [j, n] = inFront ? [i, front] : [i - front, backN];
+        const x = (j - (n - 1) / 2) * gap + (inFront ? 0 : shift);
+        place(f, x, (inFront ? ROW_Z : ROW_Z - ROW_GAP) + 0.04 * x * x); // a shallow arc round the camera
       });
-      queued.forEach((f, i) => place(f, 2.6 + i * 0.9, -0.6 - i * 0.5)); // waiting beside the truck
+      queued.forEach((f, i) => {
+        f.back = false;
+        place(f, 2.6 + i * 0.9, -0.6 - i * 0.5); // waiting beside the truck
+      });
     },
   };
 }

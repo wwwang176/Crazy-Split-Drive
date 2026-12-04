@@ -3,20 +3,20 @@ import { ROLE_TABLE, assignRoles, allowedControls, clutchRequired } from '../sha
 const ids = (n) => Array.from({ length: n }, (_, i) => `p${i}`);
 const k = (r) => r.join('+');
 
-test('every player count 3–7 gets exactly the table slots', () => {
-  for (let n = 3; n <= 7; n++) {
+test('every player count 3–8 gets exactly the table slots', () => {
+  for (let n = 3; n <= 8; n++) {
     const a = assignRoles(ids(n));
     expect([...a.values()].map(k).sort()).toEqual(ROLE_TABLE[n].map(k).sort());
   }
 });
 
-test('below 3 or above 7 → no roles', () => {
+test('below 3 or above 8 → no roles', () => {
   expect(assignRoles(ids(2)).size).toBe(0);
-  expect(assignRoles(ids(8)).size).toBe(0);
+  expect(assignRoles(ids(9)).size).toBe(0);
 });
 
 test('same group rotates: everyone gets a different slot, cycling through all', () => {
-  for (let n = 3; n <= 7; n++) {
+  for (let n = 3; n <= 8; n++) {
     let a = assignRoles(ids(n));
     const seen = new Map(ids(n).map((id) => [id, new Set([k(a.get(id))])]));
     for (let lvl = 1; lvl < n; lvl++) {
@@ -41,5 +41,8 @@ test('allowed controls and clutch', () => {
   expect([...allowedControls(['throttle', 'shift'])].sort()).toEqual(['shiftDown', 'shiftUp', 'throttle']);
   expect(allowedControls(['nav']).size).toBe(0);
   expect(clutchRequired(7)).toBe(true);
+  expect(clutchRequired(8)).toBe(true);
+  expect([...allowedControls(['up'])]).toEqual(['shiftUp']);
+  expect([...allowedControls(['down'])]).toEqual(['shiftDown']);
   expect(clutchRequired(6)).toBe(false);
 });

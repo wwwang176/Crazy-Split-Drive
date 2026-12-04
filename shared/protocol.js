@@ -15,7 +15,7 @@ export const ERR = {
 };
 
 export const LIMITS = {
-  minPlayers: 3, maxPlayers: 7, nameMax: 10,
+  minPlayers: 3, maxPlayers: 8, nameMax: 10,
   idleRoomMs: 2 * 60 * 60 * 1000,
   disconnectPauseMs: 5000,
   unseatAfterMs: 30000,

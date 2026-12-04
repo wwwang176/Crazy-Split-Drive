@@ -5,16 +5,17 @@ export const ROLE_TABLE = {
   5: [['steer'], ['throttle'], ['brake'], ['shift'], ['nav']],
   6: [['left'], ['right'], ['throttle'], ['brake'], ['shift'], ['nav']],
   7: [['left'], ['right'], ['throttle'], ['brake'], ['shift'], ['clutch'], ['nav']],
+  8: [['left'], ['right'], ['throttle'], ['brake'], ['up'], ['down'], ['clutch'], ['nav']], // spec §29
 };
 
 export const ROLE_LABEL = {
   steer: '方向', left: '左轉', right: '右轉', throttle: '油門', brake: '煞車',
-  shift: '換檔', clutch: '離合器', nav: '導航',
+  shift: '換檔', up: '升檔', down: '降檔', clutch: '離合器', nav: '導航',
 };
 
 export const ROLE_CONTROLS = {
   steer: ['left', 'right'], left: ['left'], right: ['right'], throttle: ['throttle'],
-  brake: ['brake'], shift: ['shiftUp', 'shiftDown'], clutch: ['clutch'], nav: [],
+  brake: ['brake'], shift: ['shiftUp', 'shiftDown'], up: ['shiftUp'], down: ['shiftDown'], clutch: ['clutch'], nav: [],
 };
 
 export const rolesLabel = (roles) => (roles ?? []).map((r) => ROLE_LABEL[r]).join('＋');
@@ -23,7 +24,7 @@ export function allowedControls(roles) {
   return new Set((roles ?? []).flatMap((r) => ROLE_CONTROLS[r] ?? []));
 }
 
-export const clutchRequired = (n) => n === 7;
+export const clutchRequired = (n) => n >= 7;
 
 const key = (roles) => (roles ?? []).join('+');
 

@@ -29,19 +29,19 @@ test('start needs 3 connected players', () => {
   expect(r.roles.size).toBe(3);
 });
 
-test('8th player is queued and seated when a seat frees at the next level', () => {
-  const { r, ps } = withPlayers(8);
-  expect(r.seats).toHaveLength(7);
-  expect(r.queue).toEqual([ps[7].id]);
+test('9th player is queued and seated when a seat frees at the next level', () => {
+  const { r, ps } = withPlayers(9);
+  expect(r.seats).toHaveLength(8);
+  expect(r.queue).toEqual([ps[8].id]);
   r.start();
   expect(r.run.clutch).toBe(true);
   r.setConnected(ps[0].id, false);
   advance(LIMITS.unseatAfterMs + 1);
   r.hostFinish({ timeMs: 1000 });
   r.next();
-  expect(r.seats).toContain(ps[7].id);
+  expect(r.seats).toContain(ps[8].id);
   expect(r.seats).not.toContain(ps[0].id);
-  expect(r.roles.has(ps[7].id)).toBe(true);
+  expect(r.roles.has(ps[8].id)).toBe(true);
 });
 
 test('name recovery and duplicate names', () => {
@@ -129,6 +129,17 @@ test('inputs are filtered by current roles', () => {
     expect(r.filterInput(p.id, 'shiftUp')).toBe(roles.includes('shift'));
   }
   expect(r.navigators()).toHaveLength(1);
+});
+
+test('eight players: one shifts up, another shifts down (spec §29)', () => {
+  const { r, ps } = withPlayers(8);
+  r.start();
+  expect(r.run.clutch).toBe(true);
+  const who = (role) => ps.find((p) => r.roles.get(p.id).includes(role)).id;
+  expect(r.filterInput(who('up'), 'shiftUp')).toBe(true);
+  expect(r.filterInput(who('up'), 'shiftDown')).toBe(false);
+  expect(r.filterInput(who('down'), 'shiftDown')).toBe(true);
+  expect(r.filterInput(who('down'), 'shiftUp')).toBe(false);
 });
 
 test('progress keeps the furthest checkpoint; final view sums levels', () => {

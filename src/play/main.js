@@ -162,12 +162,14 @@ const PAD = {
   clutch: () => `<div class="pnl"><div class="pad clutch" data-c="clutch">離合器<small>換檔時要踩住</small></div></div>`,
   shift: () =>
     `<div class="pnl"><div class="shift-col"><div class="pad shift" data-shift="1">▲ 升檔</div><div class="pad shift" data-shift="-1">▼ 降檔<small>1 檔再降 = 倒車</small></div></div></div>`,
+  up: () => `<div class="pnl"><div class="pad shift" data-shift="1">▲ 升檔</div></div>`,
+  down: () => `<div class="pnl"><div class="pad shift" data-shift="-1">▼ 降檔<small>1 檔再降 = 倒車</small></div></div>`,
   nav: () =>
     `<div class="pnl"><div class="nav-map"><canvas id="map"></canvas><div class="wait" id="map-wait">地圖準備中…</div><button class="map-recenter hidden" id="map-recenter">回到車子</button></div></div>`,
 };
 
 function buildPanels(roles) {
-  const order = ['nav', 'steer', 'left', 'right', 'shift', 'throttle', 'clutch', 'brake'];
+  const order = ['nav', 'steer', 'left', 'right', 'shift', 'up', 'down', 'throttle', 'clutch', 'brake'];
   const sorted = [...roles].sort((a, b) => order.indexOf(a) - order.indexOf(b));
   $('panels').innerHTML = sorted.map((r) => PAD[r]()).join('');
   for (const el of $('panels').querySelectorAll('[data-c]')) bindHold(el, el.dataset.c);

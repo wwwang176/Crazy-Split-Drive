@@ -14,6 +14,7 @@ import { createCar, createWorld, fixedStepper } from './game/vehicle.js';
 import { createInterpolator, yawOf } from './game/interp.js';
 import { buildLevelFor } from './game/levels.js';
 import { createLevelLoader } from './game/levelLoader.js';
+import { createLobbyView, PLAYER_COLORS } from './game/lobbyView.js';
 
 await RAPIER.init();
 
@@ -37,15 +38,15 @@ app.innerHTML = `
   <canvas id="tacho" class="hidden"></canvas>
   <div class="seed" id="seed"></div>
   <div class="center-msg hidden" id="center"></div>
+  <div class="intro hidden" id="intro"><div class="intro-title" id="intro-title"></div><div class="intro-cards" id="intro-cards"></div></div>
   <div class="loading hidden" id="loading"><div class="spinner"></div><div>地圖生成中…</div></div>
+  <div class="lobby-names hidden" id="lobby-names"></div>
   <section class="panel lobby hidden" id="p-lobby">
+    <h1>Crazy Split Drive</h1>
+    <div class="muted lobby-sub">掃 QR code 加入，${LIMITS.minPlayers}～${LIMITS.maxPlayers} 人一起開一台車</div>
     <div class="qr-box"><canvas id="qr"></canvas><div class="code" id="code"></div><div class="url" id="url"></div></div>
-    <div class="lobby-right">
-      <h1>Crazy Split Drive</h1>
-      <div class="muted" style="font-size:22px">掃 QR code 加入，${LIMITS.minPlayers}～${LIMITS.maxPlayers} 人一起開一台車</div>
-      <div class="plist" id="lobby-players"></div>
-      <button class="primary big-btn" id="b-start">開始</button>
-    </div>
+    <div class="lobby-status" id="lobby-players"></div>
+    <button class="primary big-btn" id="b-start">開始</button>
   </section>
   <section class="panel summary hidden" id="p-summary"></section>
   <section class="panel summary hidden" id="p-final"></section>
@@ -56,6 +57,7 @@ const audio = createAudio();
 const inputs = new InputBoard();
 const gfx = createScene(document.getElementById('scene'));
 const marks = createTyreMarks(gfx.scene);
+const lobby = createLobbyView(gfx.scene, document.getElementById('lobby-names'));
 const stepper = fixedStepper(1 / 60);
 const interp = createInterpolator();
 // debug: ?debug&types=twinRails,seesaw puts just these obstacles on every route
@@ -85,7 +87,15 @@ const game = {
   lastCarSent: 0,
   pendingShifts: { up: 0, down: 0 },
   centerUntil: 0,
+  intro: null, // { start, n }: who does what, shown card by card before the countdown (spec §27)
 };
+const INTRO = { step: 700, hold: 1200 }; // ms per card; ms after the last one
+
+/** A player's colour: by seat, the same in the lobby, the role cards and the chips. */
+function colorOf(pid) {
+  const i = (view?.players ?? []).filter((p) => p.seated).findIndex((p) => p.id === pid);
+  return i < 0 ? '#8a8f9c' : PLAYER_COLORS[i % PLAYER_COLORS.length];
+}
 
 // ---------------- connection ----------------
 
@@ -147,12 +157,14 @@ function onState(v) {
     } else if (run.paused) {
       game.running = false;
       game.countdownEnd = 0;
+      endIntro();
       inputs.releaseAll();
     } else if (game.wasPaused && !game.finished) beginCountdown();
     game.wasPaused = run.paused;
   } else {
     game.running = false;
     game.countdownEnd = 0;
+    endIntro();
   }
   renderUi();
 }
@@ -201,7 +213,7 @@ async function startLevel(run) {
   if (run.paused) {
     game.running = false;
     game.countdownEnd = 0;
-  } else beginCountdown();
+  } else beginIntro(run);
   $('seed').textContent = `seed ${run.seed.toString(16)}`;
 }
 
@@ -212,6 +224,29 @@ function disposeLevel() {
   game.world?.free();
   game.world = game.level = game.car = game.carView = game.cargo = game.cargoView = null;
   game.running = false;
+  endIntro();
+}
+
+// who does what this level, one card at a time; then the countdown (spec §27)
+function beginIntro(run) {
+  const list = (view?.players ?? []).filter((p) => p.seated && p.roles.length);
+  if (!list.length) return beginCountdown();
+  game.running = false;
+  game.countdownEnd = 0;
+  inputs.releaseAll();
+  $('intro-title').textContent = `第 ${run.levelNo} 關　分工`;
+  $('intro-cards').innerHTML = list
+    .map((p) => `<div class="intro-card"><span class="sw" style="background:${colorOf(p.id)}"></span><span class="nm">${esc(p.name)}</span><span class="role">${esc(rolesLabel(p.roles))}</span></div>`)
+    .join('');
+  $('intro').classList.remove('hidden');
+  document.body.classList.add('intro-on');
+  game.intro = { start: performance.now(), n: list.length, shown: 0 };
+}
+
+function endIntro() {
+  game.intro = null;
+  $('intro')?.classList.add('hidden');
+  document.body.classList.remove('intro-on');
 }
 
 function beginCountdown() {
@@ -245,6 +280,20 @@ function frame(t) {
   inputs.tick(now);
   const controls = inputs.state();
 
+  if (game.intro) {
+    const it = game.intro;
+    const k = Math.min(it.n, Math.floor((now - it.start) / INTRO.step) + 1);
+    if (k > it.shown) {
+      it.shown = k;
+      $('intro-cards').children[k - 1]?.classList.add('in');
+      audio.card();
+    }
+    if (now > it.start + it.n * INTRO.step + INTRO.hold) {
+      endIntro();
+      beginCountdown();
+    }
+  }
+
   if (game.countdownEnd) {
     const left = Math.ceil((game.countdownEnd - now) / 1000);
     if (left !== game.lastCount) {
@@ -259,7 +308,12 @@ function frame(t) {
     } else showCenter(String(left), 300);
   }
 
-  if (game.car) {
+  const inLobby = view?.phase === 'lobby';
+  lobby.show(inLobby, gfx);
+  if (inLobby) {
+    lobby.update(dt, gfx);
+    audio.engine(0, 0, false);
+  } else if (game.car) {
     if (game.running) {
       const s = inputs.takeShifts();
       game.pendingShifts.up += s.up;
@@ -420,10 +474,11 @@ function renderLobby(v) {
   }
   const seated = v.players.filter((p) => p.seated);
   const queued = v.players.filter((p) => !p.seated);
-  $('lobby-players').innerHTML =
-    seated.map((p) => `<div class="p ${p.connected ? '' : 'off'}"><span>${esc(p.name)}</span><span class="muted">${p.connected ? '' : '離線'}</span></div>`).join('') ||
-    '<div class="muted">還沒有人加入</div>';
-  if (queued.length) $('lobby-players').innerHTML += `<div class="q">候補：${queued.map((p) => esc(p.name)).join('、')}</div>`;
+  // everyone stands in front of the truck (spec §27); here just how many
+  lobby.setPlayers(v.players.map((p) => ({ id: p.id, name: p.name, color: colorOf(p.id), connected: p.connected, queued: !p.seated })));
+  $('lobby-players').innerHTML = seated.length
+    ? `已加入 ${seated.length} 人${queued.length ? `<span class="muted">　候補 ${queued.length} 人</span>` : ''}`
+    : '<span class="muted">還沒有人加入</span>';
   const n = seated.filter((p) => p.connected).length;
   $('b-start').disabled = n < LIMITS.minPlayers;
   $('b-start').textContent = n < LIMITS.minPlayers ? `開始（還差 ${LIMITS.minPlayers - n} 人）` : `開始（${n} 人）`;
@@ -437,7 +492,7 @@ function renderChips(controls) {
       const r = inputs.rttOf(p.id);
       const ms = r != null && hostRtt != null ? `<span class="ms">${Math.round((r + hostRtt) / 2)}ms</span>` : '';
       const nav = p.roles.length === 1 && p.roles[0] === 'nav';
-      return `<div class="chip ${p.connected ? '' : 'off'}">${nav ? '' : `<span class="dot ${on ? 'on' : ''}"></span>`}${esc(p.name)} <span class="role">${esc(rolesLabel(p.roles))}</span>${ms}</div>`;
+      return `<div class="chip ${p.connected ? '' : 'off'}" style="border-color:${colorOf(p.id)}">${nav ? '' : `<span class="dot ${on ? 'on' : ''}"></span>`}${esc(p.name)} <span class="role">${esc(rolesLabel(p.roles))}</span>${ms}</div>`;
     })
     .join('');
   if ($('chips').innerHTML !== html) $('chips').innerHTML = html;

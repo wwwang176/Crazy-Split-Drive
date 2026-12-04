@@ -99,17 +99,41 @@ body.host { overflow: hidden; }
   position: absolute; inset: 6vh 6vw; background: #14161fee; border-radius: 24px; padding: 32px 40px;
   display: flex; flex-direction: column; gap: 20px; overflow: auto;
 }
-.lobby { flex-direction: row; gap: 48px; align-items: center; justify-content: center; }
+/* lobby (spec §27): this panel on the left half; the 3D truck and the players on the right */
+.panel.lobby {
+  inset: 0 auto 0 0; width: 50vw; border-radius: 0; background: var(--bg);
+  align-items: center; justify-content: center; gap: 16px; text-align: center;
+}
+.lobby h1 { margin: 0; font-size: 56px; }
+.lobby-sub { font-size: 22px; }
 .qr-box { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .qr-box canvas { background: #fff; border-radius: 16px; padding: 12px; }
 .qr-box .code { font-size: 64px; font-weight: 900; letter-spacing: 0.15em; }
 .qr-box .url { font-size: 20px; color: var(--muted); }
-.lobby-right { display: flex; flex-direction: column; gap: 18px; min-width: 420px; }
-.lobby-right h1 { margin: 0; font-size: 56px; }
-.plist { display: flex; flex-direction: column; gap: 8px; font-size: 30px; }
-.plist .p { background: var(--panel); padding: 8px 16px; border-radius: 12px; display: flex; justify-content: space-between; }
-.plist .p.off { opacity: 0.4; }
-.plist .q { color: var(--muted); font-size: 22px; }
+.lobby-status { font-size: 30px; font-weight: 700; }
+.lobby-names { position: absolute; inset: 0; pointer-events: none !important; overflow: hidden; }
+.lobby-name {
+  position: absolute; left: 0; top: 0; white-space: nowrap; text-align: center;
+  font-size: 24px; font-weight: 800; background: #000b; padding: 2px 12px; border-radius: 10px;
+}
+.lobby-name small { display: block; font-size: 15px; font-weight: 700; color: var(--accent); }
+.lobby-name.off { opacity: 0.55; }
+/* who does what, before each level's countdown */
+.intro {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  background: radial-gradient(ellipse at center, #000b 0%, #0008 45%, #0000 80%); pointer-events: none !important; z-index: 4;
+}
+.intro-title { font-size: 52px; font-weight: 900; text-shadow: 0 4px 16px #000c; }
+.intro-cards { display: flex; flex-direction: column; gap: 10px; min-width: 620px; }
+.intro-card {
+  display: flex; align-items: center; gap: 18px; background: #14161fe6; border-radius: 14px; padding: 6px 24px;
+  font-size: 34px; font-weight: 800; opacity: 0; transform: translateX(120px);
+  transition: opacity 0.25s ease-out, transform 0.4s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+.intro-card.in { opacity: 1; transform: none; }
+.intro-card .sw { width: 38px; height: 38px; border-radius: 8px; flex: none; box-shadow: inset 0 -6px 0 #0003; }
+.intro-on .chips, .intro-on #tacho { visibility: hidden; } /* the cards say it all */
+.intro-card .role { margin-left: auto; padding-left: 40px; color: var(--accent); }
 .big-btn { font-size: 32px; padding: 14px 28px; }
 .summary h1 { font-size: 64px; margin: 0; text-align: center; }
 .stats { display: flex; gap: 24px; justify-content: center; flex-wrap: wrap; }

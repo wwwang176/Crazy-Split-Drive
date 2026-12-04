@@ -50,7 +50,16 @@ export function createCarView(scene) {
 
   return {
     group,
-    sync(car, pose = (b) => ({ p: b.translation(), q: b.rotation() })) {
+    /** Standing still on the ground at (x, y, z) facing yaw, wheels at rest (the lobby's truck). */
+    park(x, y, z, yaw) {
+      const wy = CAR.wheelY - TUNING.suspensionRest + 0.12; // springs settled a little under the load
+      group.position.set(x, y - (wy - r), z);
+      group.rotation.set(0, yaw, 0);
+      [[CAR.wheelX, CAR.wheelZ], [-CAR.wheelX, CAR.wheelZ], [CAR.wheelX, -CAR.wheelZ], [-CAR.wheelX, -CAR.wheelZ]].forEach(([wx, wz], i) => {
+        wheels[i].pivot.position.set(wx, wy, wz);
+      });
+    },
+    sync(car,pose = (b) => ({ p: b.translation(), q: b.rotation() })) {
       const { p, q } = pose(car.body);
       group.position.set(p.x, p.y, p.z);
       group.quaternion.set(q.x, q.y, q.z, q.w);

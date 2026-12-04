@@ -93,6 +93,7 @@ export function createAudio() {
       setTimeout(() => beep(1320, 0.25), 110);
     },
     count: (final) => beep(final ? 1046 : 523, final ? 0.4 : 0.18, 0.35, 'square'),
+    card: () => beep(784, 0.09, 0.22, 'triangle'), // a role card slides in (spec §27)
     finish: () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, 0.3, 0.3, 'square'), i * 140)),
   };
 }

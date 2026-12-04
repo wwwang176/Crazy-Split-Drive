@@ -124,7 +124,7 @@ export function createLevelPhysics(R, world, level, opts = {}) {
       const w = toWorld(def.x, def.z, def.yaw ?? 0, 0, 0);
       const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(w.x, def.y, w.z).setRotation(yawQ(def.yaw ?? 0)).setLinearDamping(0.2).setAngularDamping(0.4));
       const hs = def.size / 2 - 0.02;
-      world.createCollider(R.ColliderDesc.cuboid(hs, hs, hs).setDensity(10).setFriction(0.3), body);
+      world.createCollider(R.ColliderDesc.cuboid(hs, hs, hs).setDensity(def.mass ? def.mass / (2 * hs) ** 3 : 10).setFriction(0.3), body);
       objects.push({ kind: 'crate', def, body, shape: { type: 'box', hx: hs, hy: hs, hz: hs } });
     } else if (def.kind === 'rails') {
       // two planks over the pit, one under each line of wheels

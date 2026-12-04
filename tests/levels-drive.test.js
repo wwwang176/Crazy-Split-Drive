@@ -15,8 +15,11 @@ const SEEDS = [104729, 209458, 314187, 418916, 523645, 628374];
 // same trap after a reset: the truck lands 2 m before the ramp. The scripted team cannot back up, so it
 // takes another route.
 const SLOW = new Set(['mud', 'ice', 'boost']);
+// A long run of big crate walls (spec §28) piles the burst crates up ahead; players back up and ram again,
+// the scripted team cannot, so it takes another route there too.
+const crateRun = (r) => r.pieces.some((t, k) => t === 'crates' && r.pieces[k + 1] === 'crates' && r.pieces[k + 2] === 'crates');
 const trapped = (r) =>
-  r.pieces.some((t, k) => t === 'jump' && k > 0 && SLOW.has(r.pieces[k - 1]) && r.spans[k][0] - r.spans[k - 1][1] < 25);
+  crateRun(r) || r.pieces.some((t, k) => t === 'jump' && k > 0 && SLOW.has(r.pieces[k - 1]) && r.spans[k][0] - r.spans[k - 1][1] < 25);
 const choose = (lvl, side) => (s, n) => {
   const routes = lvl.sections[s].routes;
   const order = side === 'first' ? [...routes.keys()] : [...routes.keys()].reverse();

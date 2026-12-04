@@ -348,7 +348,7 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
     // creep onto the twin planks, and stay slow until off them
     const careful = (k) => k === 'twinRails';
     if (careful(piece) || careful(pieceAt(here.route, sNow)) || careful(pieceAt(here.route, sNow + 12))) target = Math.min(target, 3);
-    if (piece === 'crates' || pieceAt(here.route, sNow) === 'crates') target = Math.max(target, 10);
+    if (piece === 'crates' || pieceAt(here.route, sNow) === 'crates') target = Math.max(target, 14); // big crates (spec §28): ram them
     if (piece === 'slalom' || pieceAt(here.route, sNow) === 'slalom') target = Math.min(target, 4.5);
     for (const b of tightBoosts) if (b.route === here.route && sNow > b.s - 14 && sNow < b.s) target = Math.min(target, 1.5);
     if (arriving) target = Math.min(target, 3.5);

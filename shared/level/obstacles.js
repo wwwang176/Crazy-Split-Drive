@@ -619,9 +619,10 @@ export const OBSTACLES = {
       const objects = [];
       for (let k = 0; k < walls; k++) {
         const z = 4 + k * 8;
-        // thirteen across: over the dirt edges too; twelve on top
-        for (let i = 0; i < 13; i++) objects.push({ kind: 'crate', z, x: (i - 6) * 0.9, y: 0.4, size: 0.8 });
-        for (let i = 0; i < 12; i++) objects.push({ kind: 'crate', z, x: (i - 5.5) * 0.9, y: 1.2, size: 0.8 });
+        // big crates (spec §28): six across, over the dirt edges (no farther: past them the ground rises
+        // or falls away and would tip the end ones over); five on top, taller than the truck
+        for (let i = 0; i < 6; i++) objects.push({ kind: 'crate', z, x: (i - 2.5) * 1.75, y: 0.8, size: 1.6, mass: 50 });
+        for (let i = 0; i < 5; i++) objects.push({ kind: 'crate', z, x: (i - 2) * 1.75, y: 2.4, size: 1.6, mass: 50 });
       }
       return { length: L, segments: [straight(0, L)], objects, envelope: W / 2 };
     },

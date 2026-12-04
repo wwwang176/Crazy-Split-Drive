@@ -3,6 +3,7 @@ import { BED } from './vehicle.js';
 // Cardboard boxes stacked in the truck bed (spec §16). Plain dynamic bodies: bumps, jumps and
 // crashes throw them out. A reset restacks only the boxes still in the bed.
 const SIZE = 0.5;
+export const CARGO_SIZE = SIZE;
 const H = SIZE / 2;
 const ROWS = [-0.62, -1.15, -1.68]; // z of the three bottom rows
 /** Slots in chassis coordinates: two neat layers of 2 × 3, each box straight on top of the one below

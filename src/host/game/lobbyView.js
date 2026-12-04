@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { createCarView } from './carView.js';
+import { createCargoView, createCarView } from './carView.js';
+import { CARGO_SIZE, CARGO_SLOTS } from './cargo.js';
 
 // The lobby (spec §27): a little scene beside the QR panel. The truck stands still, seen from in front;
 // every seated player is a blocky figure standing in a row before it, with the name under the feet.
@@ -13,8 +14,9 @@ const ROW_Z = 3.9; // m in front of the truck's middle (its bumper is at 2.1): t
 const ROW_GAP = 1.0; // m back to the second row
 const ROW_MAX = 5; // more players than this stand in two rows
 const POP = 0.45; // s to pop up out of the ground
+const TRUCK_YAW = 2.25; // rad: tail toward the camera, nose off to the right and away: the bed and its load show
 // from well back with a narrow lens: the truck still fills the frame, and seven figures fit across it
-const CAM = { pos: new THREE.Vector3(1.3, 3.3, 15), look: new THREE.Vector3(0, 1.25, 1.6), fov: 40 };
+const CAM = { pos: new THREE.Vector3(1.3, 4.6, 15), look: new THREE.Vector3(0, 1.1, 1.2), fov: 40 };
 
 const easeOutBack = (x) => 1 + 2.7 * (x - 1) ** 3 + 1.7 * (x - 1) ** 2;
 
@@ -70,9 +72,12 @@ export function createLobbyView(scene, labels) {
     m.rotation.set(i, i * 2, 0);
   });
 
-  // the truck, parked facing the camera
+  // the truck, parked at a slant so the load in its bed shows (stacked as in the game)
   const truck = createCarView(root);
-  truck.park(0, 0, 0, 0.12);
+  truck.park(0.3, 0, -0.8, TRUCK_YAW);
+  const still = { x: 0, y: 0, z: 0, w: 1 };
+  const load = { size: CARGO_SIZE, boxes: CARGO_SLOTS.map((s) => ({ body: { translation: () => s, rotation: () => still } })) };
+  createCargoView(truck.group, load).sync();
 
   // ---- the players ----
   const skin = new THREE.MeshStandardMaterial({ color: 0xf1d2b3, roughness: 1, flatShading: true });

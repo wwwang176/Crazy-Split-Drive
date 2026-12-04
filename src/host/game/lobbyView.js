@@ -14,7 +14,7 @@ const ROW_Z = 3.9; // m in front of the truck's middle (its bumper is at 2.1): t
 const ROW_GAP = 1.0; // m back to the second row
 const ROW_MAX = 5; // more players than this stand in two rows
 const POP = 0.45; // s to pop up out of the ground
-const TRUCK_YAW = 2.25; // rad: tail toward the camera, nose off to the right and away: the bed and its load show
+const TRUCK_YAW = 0.8; // rad: nose toward the camera at a slant; from a little above, the load in the bed shows
 // from well back with a narrow lens: the truck still fills the frame, and seven figures fit across it
 const CAM = { pos: new THREE.Vector3(1.3, 4.6, 15), look: new THREE.Vector3(0, 1.1, 1.2), fov: 40 };
 

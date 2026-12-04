@@ -766,6 +766,24 @@ export function createLevelView(scene, level, phys) {
     const big = rng.next() < 0.12;
     return { s: big ? 1.2 + rng.next() * 1.4 : 0.25 + rng.next() * 0.7, kind: rng.next() < 0.5 ? 0 : 1 };
   });
+  // the raised banks of a trail cut down into the ground: a few tufts and very small pebbles on them too
+  // (the scatter above keeps off steep ground and away from trails, so they were bare)
+  const bank = [];
+  for (let r = 0; r < t.rows; r++) {
+    for (let k = 0; k < t.cols; k++) {
+      const i = r * t.cols + k;
+      const edge = t.trailEdge[i];
+      if (!(edge > 0.5 && edge < 6) || !Number.isFinite(t.roadY[i])) continue;
+      const x = t.minX + (k + rng.next() - 0.5) * t.cellSize;
+      const z = t.minZ + (r + rng.next() - 0.5) * t.cellSize;
+      const h = t.heightAt(x, z);
+      if (h - t.roadY[i] < 0.4 || h - level.water < 0.6 || slopeAt(x, z) > 1.8) continue; // only above the road
+      const roll = rng.next();
+      if (roll < 0.45) bank.push({ x, y: h, z, tuft: true, s: 0.6 + rng.next() * 0.5 });
+      else if (roll < 0.8) bank.push({ x, y: h, z, s: 0.06 + rng.next() * 0.12, kind: rng.next() < 0.5 ? 0 : 1 });
+    }
+  }
+  rocks.push(...bank.filter((b) => !b.tuft));
   const greys = [0xc3bdb1, 0xb2ab9f, 0xa19a8e, 0xd0cbc0].map((g) => new THREE.Color(g));
   const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
   const e = new THREE.Euler();
@@ -799,6 +817,7 @@ export function createLevelView(scene, level, phys) {
     return { s: 0.8 + rng.next() * 0.7 };
   });
   const grassMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
+  tufts.push(...bank.filter((b) => b.tuft));
   const grass = new THREE.InstancedMesh(tuft, grassMat, Math.max(1, tufts.length));
   const blades = [0x8db36a, 0x9cc078, 0x7ea65e, 0xa9c784].map((g) => new THREE.Color(g));
   tufts.forEach((g, i) => {

@@ -358,7 +358,7 @@ export function driveLevel(R, level, pick, { maxSecs = 500, resetFrom = null, tr
     const g = car.dt;
     const shifts = { up: 0, down: 0 };
     if (g.gear !== 'R' && g.engaged) {
-      if (g.rpm > 6200 && g.gear < 4) shifts.up = 1;
+      if (g.rpm > 6200 && g.gear < 6) shifts.up = 1;
       else if (g.rpm < 2600 && g.gear > 1) shifts.down = 1;
     }
     car.update(DT, c, shifts);

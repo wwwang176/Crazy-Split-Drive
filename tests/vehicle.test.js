@@ -55,8 +55,10 @@ test('still responds after sitting idle 10 s', () => {
 
 test('brake stops from speed within 25 m', () => {
   const { car, drive } = setup();
-  drive(2, { throttle: true });
-  drive(0.1, { throttle: true }, { up: 1, down: 0 });
+  for (let g = 1; g < 4; g++) {
+    drive(1.2, { throttle: true });
+    drive(0.05, { throttle: true }, { up: 1, down: 0 });
+  }
   drive(2, { throttle: true });
   const z0 = car.position().z;
   const v0 = car.speed();
@@ -66,16 +68,16 @@ test('brake stops from speed within 25 m', () => {
   expect(car.position().z - z0).toBeLessThan(25);
 });
 
-test('shifting up through the gears reaches 18–26 m/s in 4th', () => {
+test('shifting up through the gears reaches 14–17 m/s (about 60 km/h) in 6th', () => {
   const { car, drive } = setup();
-  for (let g = 1; g < 4; g++) {
+  for (let g = 1; g < 6; g++) {
     drive(3, { throttle: true });
     drive(0.05, { throttle: true }, { up: 1, down: 0 });
   }
   drive(10, { throttle: true });
-  expect(car.dt.gear).toBe(4);
-  expect(car.speed()).toBeGreaterThan(18);
-  expect(car.speed()).toBeLessThan(26);
+  expect(car.dt.gear).toBe(6);
+  expect(car.speed()).toBeGreaterThan(14);
+  expect(car.speed()).toBeLessThan(17);
   expect(car.upY()).toBeGreaterThan(0.9);
 });
 
@@ -86,7 +88,7 @@ test('body lean in a steady turn is steady (no jitter) and does not tip the truc
   const car = createCar(R, world, { pos: { x: 0, y: 1, z: 0 } });
   const rolls = [];
   for (let k = 0; k < 60 * 12; k++) {
-    car.update(1 / 60, { throttle: car.speed() < 11, brake: false, left: k > 360, right: false, clutch: false }, { up: car.dt.rpm > 6000 && car.dt.gear < 4 ? 1 : 0, down: 0 });
+    car.update(1 / 60, { throttle: car.speed() < 11, brake: false, left: k > 360, right: false, clutch: false }, { up: car.dt.rpm > 6000 && car.dt.gear < 6 ? 1 : 0, down: 0 });
     world.step();
     if (k > 60 * 9) {
       const q = car.body.rotation();
@@ -111,22 +113,26 @@ test('parked across a side slope, all four wheels stay on the ground', () => {
   expect([0, 1, 2, 3].filter((i) => car.vehicle.wheelIsInContact(i)).length).toBe(4);
 });
 
-// Spec §22: mud drags at the wheels. It slows the truck to a crawl; 1st gear pulls through it, a higher
-// gear bogs down.
-test('mud: 1st gear crawls through, 3rd gear bogs down', () => {
-  const run = (gear) => {
+// Spec §22, §32: mud drags at the wheels. It slows the truck to a crawl; the low gears (1st–3rd) pull
+// through it, a higher gear bogs down; stopped in it, only 1st gets going again.
+test('mud: 1st–3rd crawl through, 4th bogs down; from a standstill only 1st', () => {
+  const run = (gear, v = 8) => {
     const world = createWorld(R);
     const ground = world.createCollider(R.ColliderDesc.cuboid(500, 0.5, 500).setTranslation(0, -0.5, 0));
     const car = createCar(R, world, { pos: { x: 0, y: 1, z: 0 } });
     car.dragFn = (c) => (c && c.handle === ground.handle ? 1 : 0);
     for (let i = 0; i < 60; i++) car.update(1 / 60, none), world.step();
     car.dt.gear = gear;
-    car.body.setLinvel({ x: 0, y: 0, z: 8 }, true); // drives in at 29 km/h
+    car.body.setLinvel({ x: 0, y: 0, z: v }, true); // drives in at 29 km/h
     for (let i = 0; i < 60 * 6; i++) car.update(1 / 60, { ...none, throttle: true }), world.step();
     return car.speed();
   };
-  const first = run(1);
-  expect(first).toBeGreaterThan(3); // still going ...
-  expect(first).toBeLessThan(6); // ... but slowly (1st on dry ground reaches ~7 m/s)
-  expect(run(3)).toBeLessThan(0.5); // stuck
+  for (const g of [1, 2, 3]) {
+    const v = run(g);
+    expect(v).toBeGreaterThan(2.5); // still going ...
+    expect(v).toBeLessThan(6); // ... but slowly
+  }
+  expect(run(4)).toBeLessThan(0.5); // stuck
+  expect(run(1, 0)).toBeGreaterThan(2.5);
+  expect(run(2, 0)).toBeLessThan(0.5);
 });

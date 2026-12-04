@@ -166,9 +166,9 @@ export const OBSTACLES = {
 
   steepSlope: {
     // a short, high hump with a long stretch at one steep grade (spec §23): too high to coast over and too
-    // steep for 2nd gear to hold, so the team has to drop to 1st
+    // steep for 3rd gear to hold, so the team has to drop to 2nd or 1st (six gears, spec §32)
     params: (rng, ext) => ({
-      // 45-50%: 2nd gear cannot hold it; 1st climbs it from about 2 m/s at the foot (from a dead stop
+      // 45-50%: 3rd gear cannot hold it; 1st and 2nd climb it from about 2 m/s at the foot (from a dead stop
       // the engine is too weak at idle: roll back a little and take a run at it)
       height: ext === 'max' ? 6.5 : ext === 'min' ? 5.5 : rng.range(5.5, 6.5),
       grade: ext === 'max' ? 0.5 : ext === 'min' ? 0.45 : rng.range(0.45, 0.5),

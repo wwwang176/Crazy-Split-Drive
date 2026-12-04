@@ -69,7 +69,7 @@ export function stepDrivetrain(st, inp, dt, T = TUNING) {
       let torque = torqueAt(st.rpm, T.torqueCurve) * fade;
       const lowGear = st.gear === 1 || st.gear === 'R';
       if (!lowGear && coupled < T.lugRpm) torque *= T.lugFactor;
-      driveForce = T.driveForce * torque * st.throttle * (ratio / T.ratios[1]) * (st.gear === 'R' ? -1 : 1);
+      driveForce = T.driveForce * torque * st.throttle * Math.min(1, ratio / T.forceRatio) * (st.gear === 'R' ? -1 : 1);
     }
   }
   st.shiftTimer = Math.max(0, st.shiftTimer - dt);

@@ -30,7 +30,7 @@ export function createCarView(scene) {
 
   // body, hood and cab with a raked windscreen
   box(CAR.halfW * 2, CAR.halfH * 2, CAR.halfL * 2, paint, 0, 0, 0); // chassis (the collider's box)
-  box(1.93, 0.08, 4.0, dark, 0, -0.31, 0); // sill
+  box(1.93, 0.08, 4.0, dark, 0, -0.315, 0); // sill: its bottom 5 mm below the chassis's, or the two flicker
   add(SHAPE([[1.2, 0.35], [2.1, 0.35], [2.1, 0.5], [1.98, 0.58], [1.2, 0.63]], 1.86), paint); // hood
   add(SHAPE([[-0.3, 0.35], [1.22, 0.35], [1.22, 0.66], [0.8, 1.27], [-0.3, 1.27]], 1.8), paint); // cab
   add(SHAPE([[-0.14, 0.76], [1.03, 0.76], [0.75, 1.17], [-0.14, 1.17]], 1.82), glass); // side windows

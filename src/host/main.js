@@ -6,7 +6,8 @@ import { rolesLabel } from '../../shared/roles.js';
 import { InputBoard } from './inputs.js';
 import { drawTacho } from './hud.js';
 import { createAudio } from './audio.js';
-import { createScene } from './game/scene.js';
+import { chasePose, createScene } from './game/scene.js';
+import { flyoverPose, planFlyover } from './game/flyover.js';
 import { createTyreMarks } from './game/tyreMarks.js';
 import { createCarView, createCargoView } from './game/carView.js';
 import { createCargo } from './game/cargo.js';
@@ -88,6 +89,7 @@ const game = {
   pendingShifts: { up: 0, down: 0 },
   centerUntil: 0,
   intro: null, // { start, n }: who does what, shown card by card before the countdown (spec §27)
+  fly: null, // { t, plan, run }: the opening flyover, finish to truck, before the cards (spec §34)
 };
 const INTRO = { step: 700, hold: 1200 }; // ms per card; ms after the last one
 
@@ -158,6 +160,7 @@ function onState(v) {
       game.running = false;
       game.countdownEnd = 0;
       endIntro();
+      endFlyover();
       inputs.releaseAll();
     } else if (game.wasPaused && !game.finished) beginCountdown();
     game.wasPaused = run.paused;
@@ -165,6 +168,7 @@ function onState(v) {
     game.running = false;
     game.countdownEnd = 0;
     endIntro();
+    endFlyover();
   }
   renderUi();
 }
@@ -213,7 +217,7 @@ async function startLevel(run) {
   if (run.paused) {
     game.running = false;
     game.countdownEnd = 0;
-  } else beginIntro(run);
+  } else beginFlyover(run, sp);
   $('seed').textContent = `seed ${run.seed.toString(16)}`;
 }
 
@@ -225,6 +229,24 @@ function disposeLevel() {
   game.world = game.level = game.car = game.carView = game.cargo = game.cargoView = null;
   game.running = false;
   endIntro();
+  endFlyover();
+}
+
+// first a look at where to go: high over the finish, circling, then over to the truck (spec §34)
+function beginFlyover(run, sp) {
+  const f = game.level.plazas[game.level.finishIndex];
+  const plan = planFlyover({ x: f.x, y: f.y, z: f.z }, chasePose(sp.pos, sp.yaw), game.level.terrain?.heightAt);
+  game.running = false;
+  game.countdownEnd = 0;
+  inputs.releaseAll();
+  game.fly = { t: 0, plan, run }; // its own clock: a hitch (the first frames compile shaders) waits, never skips
+  document.body.classList.add('fly-on');
+}
+
+function endFlyover() {
+  if (game.fly) gfx.release(); // cut short (a pause): glide back to the truck, not a jump
+  game.fly = null;
+  document.body.classList.remove('fly-on');
 }
 
 // who does what this level, one card at a time; then the countdown (spec §27)
@@ -344,6 +366,17 @@ function frame(t) {
     const p = game.car.position();
     const drawn = pose(game.car.body); // the camera follows the car as drawn, not the raw physics pose
     gfx.follow(drawn.p, yawOf(drawn.q), dt);
+    if (game.fly) {
+      const f = flyoverPose(game.fly.plan, game.fly.t);
+      game.fly.t += Math.min(dt, 1 / 30);
+      gfx.aim(f.pos, f.look);
+      if (f.done) {
+        const run = view?.run ?? game.fly.run;
+        endFlyover();
+        gfx.follow(drawn.p, yawOf(drawn.q), 0, true);
+        beginIntro(run);
+      }
+    }
     if (DEBUG && window.__freecam) {
       // debug: look at the level from anywhere ({pos, look} in world coordinates)
       gfx.camera.position.set(...window.__freecam.pos);

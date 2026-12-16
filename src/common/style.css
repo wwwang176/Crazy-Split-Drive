@@ -132,7 +132,7 @@ body.host { overflow: hidden; }
 }
 .intro-card.in { opacity: 1; transform: none; }
 .intro-card .sw { width: 38px; height: 38px; border-radius: 8px; flex: none; box-shadow: inset 0 -6px 0 #0003; }
-.intro-on .chips, .intro-on #tacho { visibility: hidden; } /* the cards say it all */
+.intro-on .chips, .intro-on #tacho, .fly-on .chips, .fly-on #tacho { visibility: hidden; } /* the cards say it all */
 .intro-card .role { margin-left: auto; padding-left: 40px; color: var(--accent); }
 .big-btn { font-size: 32px; padding: 14px 28px; }
 .summary h1 { font-size: 64px; margin: 0; text-align: center; }

@@ -50,10 +50,9 @@ export function createScene(canvas) {
       d = Math.atan2(Math.sin(d), Math.cos(d));
       camYaw += d * Math.min(1, dt * 3.5);
     }
-    const fx = Math.sin(camYaw);
-    const fz = Math.cos(camYaw);
-    const target = new THREE.Vector3(pos.x - fx * 10, pos.y + 5, pos.z - fz * 10);
-    const lookT = new THREE.Vector3(pos.x + fx * 6, pos.y + 1, pos.z + fz * 6);
+    const c = chasePose(pos, camYaw);
+    const target = new THREE.Vector3(c.pos.x, c.pos.y, c.pos.z);
+    const lookT = new THREE.Vector3(c.look.x, c.look.y, c.look.z);
     if (first || snap) {
       camPos.copy(target);
       look.copy(lookT);
@@ -64,9 +63,36 @@ export function createScene(canvas) {
     }
     camera.position.copy(camPos);
     camera.lookAt(look);
-    sun.position.set(pos.x + 40, pos.y + 80, pos.z - 30);
-    sun.target.position.set(pos.x, pos.y, pos.z);
+    sunAt(pos);
+  }
+  function sunAt(p) {
+    sun.position.set(p.x + 40, p.y + 80, p.z - 30);
+    sun.target.position.set(p.x, p.y, p.z);
+  }
+  /** Put the camera anywhere (the opening flyover); the shadows follow what it looks at. */
+  const aimed = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
+  function aim(pos, lookAt) {
+    aimed.pos.set(pos.x, pos.y, pos.z);
+    aimed.look.set(lookAt.x, lookAt.y, lookAt.z);
+    camera.position.copy(aimed.pos);
+    camera.lookAt(aimed.look);
+    sunAt(lookAt);
+  }
+  /** Back to the chase camera from where aim left it: it glides there instead of jumping. */
+  function release() {
+    camPos.copy(aimed.pos);
+    look.copy(aimed.look);
   }
 
-  return { renderer, scene, camera, sun, follow, render: () => renderer.render(scene, camera) };
+  return { renderer, scene, camera, sun, follow, aim, release, render: () => renderer.render(scene, camera) };
+}
+
+/** Where the chase camera sits for a car at pos facing yaw, and the point it looks at. */
+export function chasePose(pos, yaw) {
+  const fx = Math.sin(yaw);
+  const fz = Math.cos(yaw);
+  return {
+    pos: { x: pos.x - fx * 10, y: pos.y + 5, z: pos.z - fz * 10 },
+    look: { x: pos.x + fx * 6, y: pos.y + 1, z: pos.z + fz * 6 },
+  };
 }

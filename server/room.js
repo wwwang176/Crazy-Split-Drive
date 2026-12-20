@@ -183,6 +183,7 @@ export class Room {
     r.checkpoint = 0;
     r.elapsedMs = 0;
     r.cur = { resets: 0, resetBy: {} };
+    r.started = false; // the countdown has not reached GO yet (flyover, role cards): no resets (spec §34)
     r.map = null;
     r.paused = !this.roles.size;
     r.pauseReason = this.roles.size ? null : 'notEnough';
@@ -273,7 +274,7 @@ export class Room {
   takeReset(by) {
     const r = this.run;
     const now = this.now();
-    if (this.phase !== 'playing' || r.paused || now - r.lastResetAt < LIMITS.resetDedupeMs) return false;
+    if (this.phase !== 'playing' || r.paused || !r.started || now - r.lastResetAt < LIMITS.resetDedupeMs) return false;
     r.lastResetAt = now;
     r.cur.resets++;
     r.totalResets++;
@@ -287,6 +288,13 @@ export class Room {
     p.resets++;
     this.changed();
     return { pid, name: p.name };
+  }
+
+  /** The host's countdown reached GO: the truck may be driven, and reset, from now on. */
+  hostGo() {
+    if (this.phase !== 'playing' || !this.run || this.run.started) return;
+    this.run.started = true;
+    this.changed();
   }
 
   hostAutoReset() {
@@ -359,6 +367,7 @@ export class Room {
       checkpoint: r.checkpoint,
       elapsedMs: r.elapsedMs,
       paused: r.paused,
+      started: !!r.started,
       pauseReason: r.pauseReason,
       missing: [...this.missing].map((id) => this.players.get(id)?.name),
       resets: r.cur.resets,

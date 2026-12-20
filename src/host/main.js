@@ -92,6 +92,7 @@ const game = {
   fly: null, // { t, plan, run }: the opening flyover, finish to truck, before the cards (spec §34)
 };
 const INTRO = { step: 700, hold: 1200 }; // ms per card; ms after the last one
+const PARKED = { left: false, right: false, throttle: false, brake: true, clutch: false }; // the truck before GO
 
 /** A player's colour: by seat, the same in the lobby, the role cards and the chips. */
 function colorOf(pid) {
@@ -239,7 +240,7 @@ function beginFlyover(run, sp) {
   game.running = false;
   game.countdownEnd = 0;
   inputs.releaseAll();
-  game.fly = { t: 0, plan, run }; // its own clock: a hitch (the first frames compile shaders) waits, never skips
+  game.fly = { t: 0, plan, run }; // its own clock, in real seconds (see the loop)
   document.body.classList.add('fly-on');
 }
 
@@ -279,7 +280,7 @@ function beginCountdown() {
 }
 
 function doReset(text) {
-  if (!game.car || game.finished) return;
+  if (!game.car || game.finished || (!game.running && !view?.run?.started)) return; // not before the level's first GO (spec §34)
   const sp = game.level.resetPose(game.checkpoint);
   const aboard = game.cargo.onBoard(); // boxes that fell out stay where they are
   game.car.place(sp.pos, sp.yaw);
@@ -296,7 +297,8 @@ function doReset(text) {
 
 let last = performance.now();
 function frame(t) {
-  const dt = Math.min(0.1, (t - last) / 1000);
+  const raw = (t - last) / 1000; // real time since the last frame
+  const dt = Math.min(0.1, raw);
   last = t;
   const now = performance.now();
   inputs.tick(now);
@@ -326,6 +328,7 @@ function frame(t) {
     if (left <= 0) {
       game.countdownEnd = 0;
       game.running = true;
+      sock.send({ t: MSG.HOST_GO }); // resets count from here on
       showCenter('GO!', 700);
     } else showCenter(String(left), 300);
   }
@@ -336,26 +339,37 @@ function frame(t) {
     lobby.update(dt, gfx);
     audio.engine(0, 0, false);
   } else if (game.car) {
-    if (game.running) {
-      const s = inputs.takeShifts();
-      game.pendingShifts.up += s.up;
-      game.pendingShifts.down += s.down;
+    // before GO (the flyover, the role cards, the countdown) the obstacles already run; the truck waits
+    // on its disc with the brake on, nobody's controls reach it and the clock has not started (spec §34)
+    const before = !game.running && !game.finished && view?.phase === 'playing' && !view.run?.paused && !!(game.fly || game.intro || game.countdownEnd);
+    if (game.running || before) {
+      if (game.running) {
+        const s = inputs.takeShifts();
+        game.pendingShifts.up += s.up;
+        game.pendingShifts.down += s.down;
+      } else inputs.takeShifts();
       stepper(dt, (h) => {
         interp.capture(movingBodies());
-        const events = game.car.update(h, controls, game.pendingShifts, view?.run?.clutch);
-        game.pendingShifts = { up: 0, down: 0 };
-        for (const e of events) if (e === 'grind') onGrind();
+        if (game.running) {
+          const events = game.car.update(h, controls, game.pendingShifts, view?.run?.clutch);
+          game.pendingShifts = { up: 0, down: 0 };
+          for (const e of events) if (e === 'grind') onGrind();
+        } else game.car.update(h, PARKED);
         game.level.update(h, game.car);
         game.world.step();
-        marks.record(game.car, game.level.surfaceOf);
-        game.level.track(game.car.position(), h, game.car.yaw(), game.car.speed());
+        if (game.running) {
+          marks.record(game.car, game.level.surfaceOf);
+          game.level.track(game.car.position(), h, game.car.yaw(), game.car.speed());
+        }
       });
-      game.elapsedMs += dt * 1000;
-      checkProgress(now);
+      if (game.running) {
+        game.elapsedMs += dt * 1000;
+        checkProgress(now);
+      }
     } else {
       inputs.takeShifts();
     }
-    interp.setAlpha(game.running ? stepper.alpha() : 1);
+    interp.setAlpha(game.running || before ? stepper.alpha() : 1);
     const pose = (b) => interp.pose(b);
     game.carView.sync(game.car, pose);
     // lamps show who is pressing what (spec §30): brake, reverse gear, the turn signals
@@ -368,7 +382,7 @@ function frame(t) {
     gfx.follow(drawn.p, yawOf(drawn.q), dt);
     if (game.fly) {
       const f = flyoverPose(game.fly.plan, game.fly.t);
-      game.fly.t += Math.min(dt, 1 / 30);
+      game.fly.t += raw > 0.25 ? 1 / 60 : raw; // real time; a hitch (shaders compiling) waits, never skips
       gfx.aim(f.pos, f.look);
       if (f.done) {
         const run = view?.run ?? game.fly.run;

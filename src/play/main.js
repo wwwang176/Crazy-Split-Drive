@@ -130,6 +130,9 @@ function render() {
   show('v-drive');
   $('d-name').textContent = p.name;
   $('d-role').textContent = rolesLabel(roles);
+  // no reset before the truck sets off (the flyover and role cards on the big screen, spec §34)
+  resetBtn.disabled = !run.started;
+  if (!run.started) cancelReset();
   if (run.levelNo !== lastLevel) {
     lastLevel = run.levelNo;
     announce(roles, run.levelNo);

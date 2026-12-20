@@ -3,7 +3,7 @@ export const MSG = {
   HOST_START: 'host:start', HOST_NEXT: 'host:next', HOST_SKIP: 'host:skip', HOST_PAUSE: 'host:pause',
   HOST_END: 'host:end', HOST_RESTART: 'host:restart', HOST_REASSIGN: 'host:reassign',
   HOST_PROGRESS: 'host:progress', HOST_FINISH: 'host:finish', HOST_AUTORESET: 'host:autoreset',
-  HOST_MAP: 'host:map', HOST_CAR: 'host:car',
+  HOST_MAP: 'host:map', HOST_CAR: 'host:car', HOST_GO: 'host:go',
   PLAYER_JOIN: 'player:join', JOINED: 'joined', STATE: 'state', ERROR: 'error',
   IN: 'in', HELD: 'held', SHIFT: 'shift', RESET: 'reset', RELEASE: 'release',
   MAP: 'map', CAR: 'car', PING: 'ping', PONG: 'pong',

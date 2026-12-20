@@ -13,6 +13,7 @@ const HOST_ACTIONS = {
   [MSG.HOST_PROGRESS]: (room, m) => room.hostProgress(m),
   [MSG.HOST_FINISH]: (room, m) => room.hostFinish(m),
   [MSG.HOST_AUTORESET]: (room) => room.hostAutoReset(),
+  [MSG.HOST_GO]: (room) => room.hostGo(),
 };
 
 const MAX_MAP_BYTES = 200 * 1024;

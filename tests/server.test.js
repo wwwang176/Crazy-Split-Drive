@@ -95,6 +95,11 @@ test('player socket closing sends release to host', async () => {
 
 test('reset is forwarded with the name and deduped', async () => {
   const { h, ps } = await game(3);
+  ps[2].send({ t: 'reset' }); // before GO: dropped
+  ps[2].send({ t: 'ping', ts: 1 });
+  await ps[2].wait((x) => x.t === 'pong'); // the reset has been handled
+  h.send({ t: 'host:go' });
+  await h.wait(isState((v) => v.run?.started === true));
   ps[0].send({ t: 'reset' });
   ps[1].send({ t: 'reset' });
   const m = await h.wait((x) => x.t === 'reset');

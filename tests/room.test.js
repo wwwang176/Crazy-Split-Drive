@@ -57,6 +57,12 @@ test('reset: only role holders, deduped within 2 s, counted per player', () => {
   const { r, ps } = withPlayers(4);
   r.join({ name: 'late' }); // 5th, seated but joins at start → has role
   r.start();
+  // not before the host's countdown reaches GO (the flyover and the role cards): refused, not counted
+  expect(r.playerReset(ps[0].id)).toBeNull();
+  expect(r.hostAutoReset()).toBe(false);
+  expect(r.runView().started).toBe(false);
+  r.hostGo();
+  expect(r.runView().started).toBe(true);
   expect(r.playerReset(ps[0].id)).toMatchObject({ name: 'P0' });
   advance(1000);
   expect(r.playerReset(ps[1].id)).toBeNull();
@@ -73,6 +79,7 @@ test('finish → summary waits for the host → next level with rotated roles; s
   const { r, ps } = withPlayers(3);
   r.start();
   const before = r.roles.get(ps[0].id).join();
+  r.hostGo();
   r.playerReset(ps[0].id);
   r.hostFinish({ timeMs: 90000 });
   expect(r.phase).toBe('summary');
@@ -148,6 +155,7 @@ test('progress keeps the furthest checkpoint; final view sums levels', () => {
   r.hostProgress({ elapsedMs: 5000, checkpoint: 2 });
   r.hostProgress({ elapsedMs: 6000, checkpoint: 1 });
   expect(r.run).toMatchObject({ checkpoint: 2, elapsedMs: 6000 });
+  r.hostGo();
   r.playerReset(ps[2].id);
   r.hostFinish({ timeMs: 60000 });
   r.next();

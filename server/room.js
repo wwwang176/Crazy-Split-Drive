@@ -206,6 +206,12 @@ export class Room {
   hostProgress({ elapsedMs, checkpoint } = {}) {
     if (this.phase !== 'playing') return;
     if (Number.isFinite(elapsedMs) && elapsedMs >= 0) this.run.elapsedMs = Math.round(elapsedMs);
+    // the clock only runs after GO: a host page from before host:go existed (left open over a redeploy)
+    // never sends it, and resets must not stay locked for the whole level
+    if (elapsedMs > 0 && !this.run.started) {
+      this.run.started = true;
+      this.changed();
+    }
     if (Number.isInteger(checkpoint) && checkpoint > this.run.checkpoint && checkpoint < 100) {
       this.run.checkpoint = checkpoint;
       this.changed();

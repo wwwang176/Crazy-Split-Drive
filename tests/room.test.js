@@ -75,6 +75,16 @@ test('reset: only role holders, deduped within 2 s, counted per player', () => {
   expect(r.run.cur.resetBy.fall).toBe(1);
 });
 
+test('a host that never says GO (an old page left open over a redeploy) unlocks resets once its clock runs', () => {
+  const { r, ps } = withPlayers(3);
+  r.start();
+  r.hostProgress({ elapsedMs: 0, checkpoint: 0 });
+  expect(r.playerReset(ps[0].id)).toBeNull();
+  r.hostProgress({ elapsedMs: 1000, checkpoint: 0 });
+  expect(r.runView().started).toBe(true);
+  expect(r.playerReset(ps[0].id)).toMatchObject({ name: 'P0' });
+});
+
 test('finish → summary waits for the host → next level with rotated roles; skip does not count', () => {
   const { r, ps } = withPlayers(3);
   r.start();
